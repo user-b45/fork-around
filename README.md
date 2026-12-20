@@ -24,3 +24,5 @@ An unofficial fork of [GitHub Desktop](https://github.com/desktop/desktop). MIT 
 ---
 
 **No thoughts. Just commits.**
+
+**We ball.**
