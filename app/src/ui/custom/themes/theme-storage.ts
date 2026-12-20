@@ -36,7 +36,14 @@ export function loadLibrary(storage: ThemeStorage): IThemeLibrary {
             item.base === 'light' || item.base === 'dark'
               ? item.base
               : undefined
-          themes.push({ id: item.id, name, colors, base })
+          const format = item.format === 'base16' ? 'base16' : undefined
+          themes.push({
+            id: item.id,
+            name,
+            colors,
+            base,
+            ...(format ? { format } : {}),
+          })
           ids.add(item.id)
         } catch {
           // Ignore an invalid entry without discarding the rest of the library.

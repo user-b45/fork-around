@@ -1,4 +1,4 @@
-import { Colors } from '../theme-types'
+import { Colors, ITheme } from '../theme-types'
 
 // All inputs have already passed the importer's hex-only validation.
 function rgba(color: string) {
@@ -58,9 +58,39 @@ function readable(bg: string, color: string, minimum = 4.5) {
   return mix(start, target, high)
 }
 
+// Keep Git's meaning consistent even in monochrome themes. Blend GitHub's
+// green and red against the imported surfaces before checking text contrast.
+// Retain the original imported values in storage.
+export function importedColors(theme: ITheme): Colors {
+  const source = theme.colors
+  const bg = source['background-color']
+  const dark = bg ? luminance(bg) < 0.179 : theme.base === 'dark'
+  const overrides: Record<string, string> = {}
+  for (const kind of ['add', 'delete']) {
+    const added = kind === 'add'
+    const tint = added
+      ? dark
+        ? '#3fb950'
+        : '#1a7f37'
+      : dark
+      ? '#f85149'
+      : '#cf222e'
+    const prefix = 'diff-' + kind + '-'
+    overrides[added ? 'color-new' : 'color-deleted'] = tint
+    overrides[prefix + 'gutter-color'] = tint
+    overrides[prefix + 'background-color'] = tint + (dark ? '38' : '28')
+    overrides[prefix + 'gutter-background-color'] = tint + (dark ? '48' : '35')
+    overrides[prefix + 'inner-background-color'] = tint + '4d'
+  }
+  return desktopColors({ ...source, ...overrides }, theme.format)
+}
+
 // Resolve at application time so libraries saved by earlier versions benefit too.
 // Desktop paints the split gutter twice, unlike a VS Code selection overlay.
-export function desktopColors(source: Colors): Colors {
+export function desktopColors(
+  source: Colors,
+  format?: ITheme['format']
+): Colors {
   const bg = source['background-color']
   const fg = source['diff-text-color'] ?? source['text-color']
   if (!bg || !fg) {
@@ -76,6 +106,40 @@ export function desktopColors(source: Colors): Colors {
     source['custom-sidebar-fg'] ?? primary
   )
   colors['text-secondary-color'] = readable(sidebar, secondary)
+  // Desktop uses the same variables for labels and icons in several surfaces.
+  const toolbar = mix(bg, source['toolbar-background-color'] ?? sidebar)
+  const input = mix(sidebar, source['custom-input-bg'] ?? sidebar)
+  const surfacesByToken: Record<string, string> = {
+    'text-color': bg,
+    'custom-sidebar-heading': sidebar,
+    'toolbar-text-color': toolbar,
+    'toolbar-text-secondary-color': toolbar,
+    'toolbar-button-color': toolbar,
+    'toolbar-button-secondary-color': toolbar,
+    'app-menu-button-color': toolbar,
+    'custom-tab-fg': mix(toolbar, source['custom-tab-bg'] ?? toolbar),
+    'custom-tab-inactive-fg': mix(
+      toolbar,
+      source['custom-tab-inactive-bg'] ?? toolbar
+    ),
+    'custom-input-fg': input,
+    'box-placeholder-color': input,
+    'secondary-button-text-color': mix(
+      sidebar,
+      source['secondary-button-background'] ?? sidebar
+    ),
+  }
+  for (const [key, surface] of Object.entries(surfacesByToken)) {
+    if (source[key]) {
+      colors[key] = readable(surface, source[key])
+    }
+  }
+  for (const kind of ['new', 'modified', 'deleted', 'renamed', 'conflicted']) {
+    const key = 'color-' + kind
+    if (source[key]) {
+      colors[key] = readable(sidebar, source[key])
+    }
+  }
   for (const state of ['selected', 'selected-active', 'hover']) {
     const background = source['box-' + state + '-background-color']
     if (!background) {
@@ -105,6 +169,16 @@ export function desktopColors(source: Colors): Colors {
   )
   colors['diff-selected-border-color'] = selection
   colors['diff-selected-gutter-color'] = accent
+  // Native gutter hover rules otherwise retain Desktop's blue, red and green.
+  for (const kind of ['', 'add-', 'delete-']) {
+    const prefix = 'diff-' + kind
+    const marker = source[prefix + 'gutter-color'] ?? accent
+    const hover = mix(gutter, marker, 0.26)
+    colors[prefix + 'hover-background-color'] = hover
+    colors[prefix + 'hover-border-color'] = marker
+    colors[prefix + 'hover-gutter-color'] = marker
+    colors[prefix + 'hover-text-color'] = readable(hover, fg)
+  }
   const border =
     source['diff-border-color'] ??
     source['box-border-color'] ??
@@ -128,9 +202,9 @@ export function desktopColors(source: Colors): Colors {
     if (!line && !inner && !marker) {
       continue
     }
-    // Older imports copied word highlights into the whole-line slot.
+    // A theme can intentionally share its text and whole-line overlay.
     const tint = marker ?? inner ?? line
-    const row = line && line !== inner ? mix(bg, line) : mix(bg, tint, 0.12)
+    const row = line ? mix(bg, line) : mix(bg, tint, 0.12)
     const side = source[prefix + 'gutter-background-color']
     const margin = side ? mix(gutter, side) : mix(gutter, tint, 0.18)
     surfaces.push(margin)
@@ -155,7 +229,7 @@ export function desktopColors(source: Colors): Colors {
     colors['diff-delete-background-color'] ?? bg,
   ])
   for (const name of Object.keys(source)) {
-    if (name.startsWith('syntax-')) {
+    if (format !== 'base16' && name.startsWith('syntax-')) {
       colors[name] = readable(codeBg, source[name])
     }
   }

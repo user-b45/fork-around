@@ -3,11 +3,19 @@ import { isColor, isRecord } from '../theme-validation'
 // Desktop's diff renderer exposes a smaller vocabulary than TextMate.
 const scopes: Record<string, string> = {
   keyword: 'keyword',
+  'keyword.operator': 'operator',
+  'constant.numeric': 'number',
+  'constant.language': 'atom',
+  'support.function': 'builtin',
+  'variable.other.declaration': 'definition',
+  'support.variable.property': 'property',
+  'meta.preprocessor': 'meta',
   storage: 'keyword',
   comment: 'comment',
   string: 'string',
   variable: 'variable',
-  'variable.other.property': 'alt-variable',
+  'variable.other.property': 'property',
+  'variable.parameter': 'alt-variable',
   constant: 'atom',
   'support.constant': 'atom',
   'support.type': 'type',
@@ -66,6 +74,9 @@ export function syntaxColors(rules: unknown) {
         }
       }
     }
+  }
+  if (!colors['syntax-alt-variable-color'] && colors['syntax-property-color']) {
+    colors['syntax-alt-variable-color'] = colors['syntax-property-color']
   }
   return colors
 }

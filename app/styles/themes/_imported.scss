@@ -11,6 +11,41 @@ body.has-imported-theme {
     --box-background-color: var(--custom-sidebar-bg, var(--custom-base-box));
     background-color: var(--custom-sidebar-bg, var(--background-color));
     color: var(--custom-sidebar-fg, var(--text-color));
+
+    .changes-list-check-all,
+    .tab-bar.tabs .tab-bar-item.selected {
+      color: var(--custom-sidebar-heading, var(--custom-tab-fg, var(--diff-text-color)));
+    }
+
+    // Keep the virtualized row dimensions. Use decorations on filenames only,
+    // leaving directories muted and selected rows under Desktop's focus rules.
+    .file-list .list-item {
+      border-bottom-color: transparent;
+
+      &:not(.selected) {
+        @each $status, $token in (new: new, copied: new, resolved: new, modified: modified, deleted: deleted, renamed: renamed, conflicted: conflicted) {
+          .file:has(.status-#{$status}) .filename {
+            color: var(--color-#{$token});
+          }
+        }
+
+        &:hover {
+          background-color: var(--box-hover-background-color);
+          color: var(--box-hover-text-color);
+        }
+      }
+    }
+
+    .stashed-changes-button:not(.selected):not(:hover):not(:focus) {
+      background-color: var(--box-background-color);
+      color: var(--custom-sidebar-heading, var(--diff-text-color));
+    }
+  }
+
+  .repository-tabs {
+    // Override a saved native accent only while an imported theme is active.
+    --repo-accent: var(--tab-bar-active-color);
+    background-color: var(--tab-bar-background-color);
   }
 
   .repository-tabs__tab {
@@ -21,9 +56,71 @@ body.has-imported-theme {
       color: var(--custom-tab-inactive-fg, var(--toolbar-text-color));
     }
 
+    &:not(.active):hover {
+      background-color: var(--tab-bar-hover-background-color);
+      color: var(--custom-tab-hover-fg, var(--custom-tab-fg, var(--toolbar-text-color)));
+    }
+
     &.active {
       background-color: var(--custom-tab-bg, var(--toolbar-button-hover-background-color));
       color: var(--custom-tab-fg, var(--toolbar-text-color));
+    }
+  }
+
+  // Both split and unified views use this renderer and CodeMirror token classes.
+  .side-by-side-diff.cm-s-default {
+    --diff-background-color: var(--background-color);
+    --diff-linenumber-focus-color: var(--focus-color);
+    --diff-empty-hunk-handle: var(--diff-gutter-background-color);
+
+    // Carry the row tint through the hunk handle and checked line numbers.
+    // A modified split row has separate deletion and addition surfaces.
+    @each $change, $side, $status, $kind in (added, after, new, add), (deleted, before, deleted, delete) {
+      .row.#{$change} {
+        --diff-empty-hunk-handle: var(--diff-#{$kind}-gutter-background-color);
+        --diff-selected-border-color: var(--diff-#{$kind}-gutter-background-color);
+      }
+
+      .row.#{$change} .#{$side},
+      .row.modified .#{$side} {
+        --diff-selected-background-color: var(--diff-#{$kind}-gutter-background-color);
+        --diff-selected-border-color: var(--diff-#{$kind}-border-color);
+        --diff-selected-text-color: var(--diff-line-number-color);
+        --diff-hover-background-color: var(--diff-#{$kind}-hover-background-color);
+        --diff-hover-text-color: var(--diff-#{$kind}-hover-text-color);
+        --diff-hover-border-color: var(--diff-#{$kind}-hover-border-color);
+
+        .prefix {
+          color: var(--color-#{$status});
+          font-weight: var(--font-weight-semibold);
+        }
+      }
+    }
+
+    .row .line-number label {
+      border-radius: 0;
+    }
+
+    .cm-number {
+      color: var(--syntax-number-color, var(--syntax-atom-color));
+    }
+    .cm-def {
+      color: var(--syntax-definition-color, var(--syntax-qualifier-color));
+    }
+    .cm-property:not(.cm-m-css):not(.cm-m-toml) {
+      color: var(--syntax-property-color, var(--syntax-alt-variable-color));
+    }
+    .cm-operator {
+      color: var(--syntax-operator-color, var(--diff-text-color));
+    }
+    .cm-builtin {
+      color: var(--syntax-builtin-color, var(--syntax-type-color));
+    }
+    .cm-meta {
+      color: var(--syntax-meta-color, var(--syntax-comment-color));
+    }
+    .cm-m-javascript.cm-type {
+      color: var(--syntax-type-color);
     }
   }
 

@@ -66,7 +66,7 @@ export function ThemePicker({
     setBusy(true)
     try {
       const file = await showOpenDialog({
-        title: 'Import VS Code color theme',
+        title: 'Import VS Code or Base16 theme',
         properties: ['openFile'],
         filters: [
           {
@@ -229,8 +229,8 @@ export function ThemePicker({
       )}
       {error && <p role="alert">{error}</p>}
       <p className="settings-description">
-        Import a VS Code JSON, JSONC or YAML color theme. Changes preview
-        immediately. Save to keep them or cancel to undo.
+        Import a VS Code or Base16 theme (JSON, JSONC, YAML or YML). Changes
+        preview immediately. Save to keep them or cancel to undo.
       </p>
     </div>
   )

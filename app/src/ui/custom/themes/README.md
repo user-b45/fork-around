@@ -1,6 +1,8 @@
 # Imported color themes
 
-In **File → Options → Appearance** on Windows or **Settings → Appearance** on macOS, choose **Import theme…** and select a VS Code color theme file. Selecting an imported theme previews it. Search filters the list. Rename and delete operate on the local copy. **Reset to default** returns to the underlying Desktop theme and keeps the library. **Save** commits the preview and library edits. **Cancel** discards them.
+In **File → Options → Appearance** on Windows or **Settings → Appearance** on macOS, choose **Import theme…** and select a VS Code theme or a Base16 palette. Classic Base16 YAML uses `scheme` and `base00` through `base0F` with six-digit hex values. A nested `palette` is also accepted. Base16 keeps the original syntax colors, including intentionally muted comments. Selecting an imported theme previews it. Search filters the list. Rename and delete operate on the local copy. **Reset to default** returns to the underlying Desktop theme and keeps the library. **Save** commits the preview and library edits. **Cancel** discards them.
+
+Imported themes use GitHub green and red for added and deleted files, lines, and gutter markers. The importer blends the tints with the editor background at display time and keeps the imported palette in storage.
 
 No extra presets or extensions are installed. Reimport a file to pick up changes. Desktop stores normalized color values, names, IDs and the selected ID locally under `desktop-imported-themes-v1`. It does not retain source paths. Importing a duplicate name adds a numbered copy.
 
@@ -13,6 +15,7 @@ No extra presets or extensions are installed. Reimport a file to pick up changes
 | `parsers/import-theme.ts` | Bounded local reads, include resolution, inheritance and normalization |
 | `parsers/json-parser.ts` | JSON and JSONC with comments and trailing commas |
 | `parsers/yaml-parser.ts` | Data-only YAML and YML |
+| `adapters/base16-adapter.ts` | Base16 palette validation and mapping to workbench and syntax colors |
 | `adapters/vscode-adapter.ts` | VS Code workbench keys, Desktop variables and base palette inference |
 | `adapters/desktop-colors.ts` | Composite overlays and adjust low-contrast labels on application, including saved imports |
 | `adapters/syntax-adapter.ts` | TextMate scope prefixes mapped to Desktop syntax colors |
@@ -37,7 +40,7 @@ Additional files below are relative to `app/`.
 ## Limits and upstream updates
 
 - Imports are local JSON, JSONC, YAML or YML definitions, up to eight files and 2 MiB combined. A relative `include` can name another theme in the same directory or a subdirectory. Use forward slashes. Parent traversal, symlinks, URLs, YAML tags and aliases are rejected. Quote YAML hex colors.
-- Colors must be hex RGB, RGBA, RRGGBB or RRGGBBAA with a leading hash. Unsupported properties are skipped. The original light or dark stylesheet supplies missing colors. An explicit light or dark type wins, then background brightness, then Desktop's current theme.
+- VS Code colors must be hex RGB, RGBA, RRGGBB or RRGGBBAA with a leading hash. Unsupported properties are skipped. The original light or dark stylesheet supplies missing colors. An explicit light or dark type wins, then background brightness, then Desktop's current theme.
 - TextMate scopes are approximated with the categories supported by the diff renderer. Semantic tokens, custom fonts, extension code, CSS, external token files and native OS menus are outside this adapter.
 - Check the AppTheme lifecycle, Appearance markup, Options save and dismissal paths, and stylesheet import order after upstream merges. Compare mappings with `styles/_variables.scss`, `styles/themes/_dark.scss` and `styles/ui/_diff.scss` when upstream changes token names. No diff renderer patch is needed.
 - Check TypeScript with `npm run check:app`, lint with `npm run lint`, and run the relevant files with `npm run test:unit -- app/test/unit/ui/imported-themes-test.tsx app/test/unit/ui/appearance-test.tsx app/test/unit/ui/tab-actions-test.tsx app/test/unit/ui/tab-sync-test.ts`. On Node 26 add `--no-experimental-webstorage` after the npm argument separator so jsdom provides storage.

@@ -1,6 +1,7 @@
 export type Colors = Readonly<Record<string, string>>
 export type BaseTheme = 'light' | 'dark'
 export interface ITheme {
+  readonly format?: 'base16'
   readonly id: string
   readonly name: string
   readonly base?: BaseTheme

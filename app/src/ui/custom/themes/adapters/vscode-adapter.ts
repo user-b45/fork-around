@@ -90,7 +90,17 @@ const mappings: Record<string, ReadonlyArray<string>> = {
     'editorGroupHeader.tabsBackground',
     'tab.inactiveBackground',
   ],
-  'tab-bar-hover-background-color': ['tab.hoverBackground'],
+  'tab-bar-hover-background-color': [
+    'tab.hoverBackground',
+    'toolbar.hoverBackground',
+  ],
+  'tab-bar-count-color': ['badge.foreground'],
+  'tab-bar-count-background-color': ['badge.background'],
+  'custom-tab-hover-fg': ['tab.hoverForeground'],
+  'custom-sidebar-heading': [
+    'sideBarSectionHeader.foreground',
+    'sideBarTitle.foreground',
+  ],
   'tab-bar-active-color': [
     'tab.activeBorderTop',
     'tab.activeBorder',
@@ -159,6 +169,11 @@ export const allowedProperties = new Set([
   'diff-hunk-text-color',
   'diff-hunk-border-color',
   'diff-hunk-gutter-color',
+  ...['', 'add-', 'delete-'].flatMap(kind =>
+    ['background', 'border', 'gutter', 'text'].map(
+      part => 'diff-' + kind + 'hover-' + part + '-color'
+    )
+  ),
 ])
 
 export function adaptColors(source: Colors) {

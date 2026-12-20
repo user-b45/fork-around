@@ -1,4 +1,4 @@
-import { desktopColors } from './adapters/desktop-colors'
+import { importedColors } from './adapters/desktop-colors'
 import { themeManager } from './theme-manager'
 import { allowedProperties } from './adapters/vscode-adapter'
 import { isColor } from './theme-validation'
@@ -23,7 +23,7 @@ export function applyImportedColors(body: HTMLElement) {
   if (!theme) {
     return
   }
-  for (const [name, value] of Object.entries(desktopColors(theme.colors))) {
+  for (const [name, value] of Object.entries(importedColors(theme))) {
     if (!allowedProperties.has(name) || !isColor(value)) {
       continue
     }

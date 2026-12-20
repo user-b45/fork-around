@@ -12,6 +12,7 @@ import { lstat, open, realpath } from 'fs/promises'
 import { randomUUID } from 'crypto'
 import { parseJSONTheme } from './json-parser'
 import { parseYAMLTheme } from './yaml-parser'
+import { base16Definition } from '../adapters/base16-adapter'
 import { adaptColors, inferBase } from '../adapters/vscode-adapter'
 import { syntaxColors } from '../adapters/syntax-adapter'
 import { isColor, isRecord, themeName } from '../theme-validation'
@@ -21,6 +22,7 @@ const maxBytes = 2 * 1024 * 1024
 const extensions = /^\.(jsonc?|ya?ml)$/i
 
 interface IDefinition {
+  readonly format?: ITheme['format']
   readonly name?: string
   readonly base?: BaseTheme
   readonly source: Record<string, string>
@@ -127,7 +129,11 @@ export async function importTheme(file: string): Promise<ITheme> {
       data.include === undefined
         ? undefined
         : await load(await includePath(root, path, data.include))
-    const source: Record<string, string> = { ...parent?.source }
+    const palette = base16Definition(data)
+    const source: Record<string, string> = {
+      ...parent?.source,
+      ...palette?.colors,
+    }
     if (isRecord(data.colors)) {
       for (const [key, value] of Object.entries(data.colors)) {
         if (isColor(value)) {
@@ -137,22 +143,29 @@ export async function importTheme(file: string): Promise<ITheme> {
     }
     const base =
       data.type === 'dark' || data.type === 'light' ? data.type : parent?.base
+    const name = palette?.name ?? data.name
     return {
-      name: typeof data.name === 'string' ? data.name : undefined,
+      format: palette ? 'base16' : parent?.format,
+      name: typeof name === 'string' ? name : undefined,
       base,
       source,
-      syntax: { ...parent?.syntax, ...syntaxColors(data.tokenColors) },
+      syntax: {
+        ...parent?.syntax,
+        ...palette?.syntax,
+        ...syntaxColors(data.tokenColors),
+      },
     }
   }
   const definition = await load(join(root, basename(file)))
   const colors = { ...adaptColors(definition.source), ...definition.syntax }
   if (!Object.keys(colors).length) {
     throw new Error(
-      'No supported colors found. Choose a color theme, not an extension manifest.'
+      'No supported colors found. Choose a VS Code color theme or a Base16 palette.'
     )
   }
   return {
     id: randomUUID(),
+    format: definition.format,
     name: themeName(definition.name?.trim() || basename(file, extname(file))),
     base: definition.base ?? inferBase(colors),
     colors,
