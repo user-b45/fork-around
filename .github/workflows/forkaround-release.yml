@@ -5,7 +5,9 @@ on:
     branches:
       - feature/repository-tabs
     tags:
-      - "forkaround-*"
+      - 'forkaround-*'
+
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -23,7 +25,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version-file: ".nvmrc"
+          node-version-file: '.nvmrc'
           cache: npm
 
       - name: Install dependencies
@@ -38,14 +40,14 @@ jobs:
       - name: Find generated executables
         shell: pwsh
         run: |
-          Get-ChildItem -Path out -Recurse -Filter *.exe |
+          Get-ChildItem -Path dist -Recurse -Filter *.exe |
             Select-Object FullName, Length
 
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
           name: ForkAround-Windows-x64
-          path: out/**/*Setup*.exe
+          path: dist/*Setup-x64.exe
           if-no-files-found: error
           retention-days: 30
 
@@ -58,6 +60,6 @@ jobs:
           draft: false
           fail_on_unmatched_files: true
           files: |
-            out/**/*Setup*.exe
+            dist/*Setup-x64.exe
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
