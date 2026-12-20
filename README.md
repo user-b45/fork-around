@@ -2,25 +2,25 @@
 
 **Fork around and find out.**
 
-GitHub Desktop, but with features that should've existed already.
+GitHub Desktop, but slightly more unhinged.
 
-## What's different?
+## Features (allegedly)
 
-- **Repository tabs** — Stop playing repository hide-and-seek.
-- **Custom themes** — Your Git, your aesthetic.
-- **VS Code theme support** — Bring your favorite colors.
-- **Better stash management** — See all your stashes, not just one.
+- **Repository tabs** — Certified multitasking brainrot.
+- **Custom themes** — Aura farming.
+- **VS Code theme imports** — Steal the drip.
+- **Better stash management** — Hoarding, but productive.
 
-## Get it
+## ⚠️ BRO, NOTHING WORKS
 
-[Download for Windows](https://github.com/user-b45/fork-around/releases)
+**90% of this is held together by vibes and questionable decisions. Most features are cooked. If something works, that's a bug.**
 
-## Credits
+## Download
 
-An unofficial fork of [GitHub Desktop](https://github.com/desktop/desktop). Built on the shoulders of giants, fueled by minor inconveniences.
+[Install this questionable creation](https://github.com/user-b45/fork-around/releases)
 
-Licensed under MIT.
+An unofficial fork of [GitHub Desktop](https://github.com/desktop/desktop). MIT licensed.
 
 ---
 
-*Fork around. Find out. Commit anyway.*
+**No thoughts. Just commits.**
