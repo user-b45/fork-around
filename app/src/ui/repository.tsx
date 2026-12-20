@@ -452,7 +452,11 @@ export class RepositoryView extends React.Component<
 
   private renderStashedChangesContent(): JSX.Element | null {
     const { changesState } = this.props.state
-    const { selection, stashEntry } = changesState
+    const { selection } = changesState
+    const stashEntry =
+      selection.kind === ChangesSelectionKind.Stash
+        ? selection.entry ?? changesState.stashEntry
+        : null
 
     if (selection.kind !== ChangesSelectionKind.Stash || stashEntry === null) {
       return null

@@ -52,10 +52,8 @@ import {
   Foldout,
 } from '../../lib/app-state'
 import { ContinueRebase } from './continue-rebase'
-import { Octicon, OcticonSymbolVariant } from '../octicons'
+import { Octicon } from '../octicons'
 import * as octicons from '../octicons/octicons.generated'
-import { IStashEntry } from '../../models/stash-entry'
-import classNames from 'classnames'
 import { hasWritePermission } from '../../models/github-repository'
 import { hasConflictedFiles } from '../../lib/status'
 import { createObservableRef } from '../lib/observable-ref'
@@ -63,7 +61,11 @@ import { Popup, PopupType } from '../../models/popup'
 import { EOL } from 'os'
 import { RepoRulesInfo } from '../../models/repo-rules'
 import { IAheadBehind } from '../../models/branch'
-import { StashDiffViewerId } from '../stashing'
+import {
+  StashPanel,
+  IStashListEntry,
+  stashFilesMenuItem,
+} from '../custom/stashes'
 import { AugmentedSectionFilterList } from '../lib/augmented-filter-list'
 import { IFilterListGroup, IFilterListItem } from '../lib/filter-list'
 import { ClickSource } from '../lib/list'
@@ -91,21 +93,6 @@ export interface IChangesListItem extends IFilterListItem {
 }
 
 const RowHeight = 29
-const StashIcon: OcticonSymbolVariant = {
-  w: 16,
-  h: 16,
-  p: [
-    'M10.5 1.286h-9a.214.214 0 0 0-.214.214v9a.214.214 0 0 0 .214.214h9a.214.214 0 0 0 ' +
-      '.214-.214v-9a.214.214 0 0 0-.214-.214zM1.5 0h9A1.5 1.5 0 0 1 12 1.5v9a1.5 1.5 0 0 1-1.5 ' +
-      '1.5h-9A1.5 1.5 0 0 1 0 10.5v-9A1.5 1.5 0 0 1 1.5 0zm5.712 7.212a1.714 1.714 0 1 ' +
-      '1-2.424-2.424 1.714 1.714 0 0 1 2.424 2.424zM2.015 12.71c.102.729.728 1.29 1.485 ' +
-      '1.29h9a1.5 1.5 0 0 0 1.5-1.5v-9a1.5 1.5 0 0 0-1.29-1.485v1.442a.216.216 0 0 1 ' +
-      '.004.043v9a.214.214 0 0 1-.214.214h-9a.216.216 0 0 1-.043-.004H2.015zm2 2c.102.729.728 ' +
-      '1.29 1.485 1.29h9a1.5 1.5 0 0 0 1.5-1.5v-9a1.5 1.5 0 0 0-1.29-1.485v1.442a.216.216 0 0 1 ' +
-      '.004.043v9a.214.214 0 0 1-.214.214h-9a.216.216 0 0 1-.043-.004H4.015z',
-  ],
-}
-
 const GitIgnoreFileName = '.gitignore'
 
 interface IFilterChangesListProps {
@@ -227,8 +214,8 @@ interface IFilterChangesListProps {
   /** The name of the currently selected external editor */
   readonly externalEditorLabel?: string
 
-  readonly stashEntry: IStashEntry | null
-
+  readonly stashEntries: ReadonlyArray<IStashListEntry>
+  readonly selectedStashSha?: string
   readonly isShowingStashEntry: boolean
 
   /**
@@ -575,7 +562,7 @@ export class FilterChangesList extends React.Component<
     }
 
     const hasLocalChanges = this.props.workingDirectory.files.length > 0
-    const hasStash = this.props.stashEntry !== null
+
     const hasConflicts =
       this.props.conflictState !== null ||
       hasConflictedFiles(this.props.workingDirectory)
@@ -583,10 +570,6 @@ export class FilterChangesList extends React.Component<
     const stashAllChangesLabel = __DARWIN__
       ? 'Stash All Changes'
       : 'Stash all changes'
-    const confirmStashAllChangesLabel = __DARWIN__
-      ? 'Stash All Changes…'
-      : 'Stash all changes…'
-
     const items: IMenuItem[] = [
       {
         label: __DARWIN__ ? 'Discard All Changes…' : 'Discard all changes…',
@@ -594,7 +577,7 @@ export class FilterChangesList extends React.Component<
         enabled: hasLocalChanges,
       },
       {
-        label: hasStash ? confirmStashAllChangesLabel : stashAllChangesLabel,
+        label: stashAllChangesLabel,
         action: this.onStashChanges,
         enabled: hasLocalChanges && this.props.branch !== null && !hasConflicts,
       },
@@ -726,6 +709,13 @@ export class FilterChangesList extends React.Component<
 
     const items: IMenuItem[] = [
       this.getDiscardChangesMenuItem(paths),
+      stashFilesMenuItem(
+        this.props.repository,
+        this.props.dispatcher,
+        selectedFiles,
+        this.props.conflictState === null &&
+          !hasConflictedFiles(workingDirectory)
+      ),
       { type: 'separator' },
     ]
     if (paths.length === 1) {
@@ -1217,44 +1207,31 @@ export class FilterChangesList extends React.Component<
     }
   }
 
-  private onStashEntryClicked = () => {
-    const { isShowingStashEntry, dispatcher, repository } = this.props
-
-    if (isShowingStashEntry) {
-      dispatcher.selectWorkingDirectoryFiles(repository)
-
-      // If the button is clicked, that implies the stash was not restored or discarded
-      dispatcher.incrementMetric('noActionTakenOnStashCount')
-    } else {
-      dispatcher.selectStashedFile(repository)
-      dispatcher.incrementMetric('stashViewCount')
-    }
-  }
-
   private renderStashedChanges() {
-    if (this.props.stashEntry === null) {
-      return null
-    }
-
-    const className = classNames(
-      'stashed-changes-button',
-      this.props.isShowingStashEntry ? 'selected' : null
-    )
-
+    const {
+      repository,
+      dispatcher,
+      workingDirectory,
+      stashEntries,
+      selectedStashSha,
+      isShowingStashEntry,
+    } = this.props
     return (
-      <button
-        className={className}
-        onClick={this.onStashEntryClicked}
-        tabIndex={0}
-        aria-expanded={this.props.isShowingStashEntry}
-        aria-controls={
-          this.props.isShowingStashEntry ? StashDiffViewerId : undefined
+      <StashPanel
+        key={repository.id}
+        repository={repository}
+        dispatcher={dispatcher}
+        entries={stashEntries}
+        selectedSha={selectedStashSha}
+        showing={isShowingStashEntry}
+        workingDirectory={workingDirectory}
+        disabled={
+          this.isSelectionDisabled ||
+          this.props.rebaseConflictState !== null ||
+          this.props.conflictState !== null ||
+          hasConflictedFiles(workingDirectory)
         }
-      >
-        <Octicon className="stack-icon" symbol={StashIcon} />
-        <div className="text">Stashed Changes</div>
-        <Octicon symbol={octicons.chevronRight} />
-      </button>
+      />
     )
   }
 

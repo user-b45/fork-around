@@ -1,0 +1,66 @@
+.repository-stashes {
+  max-height: 32vh;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--box-background-color);
+  color: var(--text-color);
+
+  .stash-create,
+  .empty-stashes,
+  .stash-item {
+    padding: var(--spacing-half) var(--spacing);
+    border: none;
+    border-top: var(--base-border);
+  }
+
+  .stash-create {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-half);
+  }
+
+  .stash-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: var(--spacing);
+    text-align: left;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    white-space: nowrap;
+
+    strong,
+    .stash-branch {
+      min-width: 0;
+      @include ellipsis;
+    }
+
+    span {
+      flex-shrink: 0;
+      color: var(--text-secondary-color);
+      font-size: var(--font-size-sm);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .stash-branch {
+      flex-shrink: 1;
+      max-width: 30%;
+    }
+
+    .stash-time {
+      margin-left: auto;
+    }
+
+    &:hover {
+      background: var(--box-selected-background-color);
+    }
+    &[aria-pressed='true'] {
+      background: var(--box-selected-active-background-color);
+      color: var(--box-selected-active-text-color);
+      span {
+        color: inherit;
+      }
+    }
+  }
+}

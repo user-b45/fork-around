@@ -1,3 +1,4 @@
+import type { IStashListEntry } from '../ui/custom/stashes/models/stash-types'
 import type {
   CopilotModelsByAccount,
   CopilotModelSelectionsByAccount,
@@ -811,6 +812,8 @@ export type ChangesWorkingDirectorySelection = {
 
 export type ChangesStashSelection = {
   readonly kind: ChangesSelectionKind.Stash
+  /** Explicit sidebar selection, independent of automatic branch stashes. */
+  readonly entry?: IStashEntry
 
   /** Currently selected file in the stash diff viewer UI (aka the file we want to show the diff for) */
   readonly selectedStashedFile: CommittedFileChange | null
@@ -868,6 +871,7 @@ export interface IChangesState {
    * if no stash exists for the current branch.
    */
   readonly stashEntry: IStashEntry | null
+  readonly stashEntries?: ReadonlyArray<IStashListEntry>
 
   /**
    * The current selection state in the Changes view. Can be either

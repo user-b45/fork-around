@@ -60,7 +60,7 @@ export class Prompts extends React.Component<
       confirmDiscardChanges: this.props.confirmDiscardChanges,
       confirmDiscardChangesPermanently:
         this.props.confirmDiscardChangesPermanently,
-      confirmDiscardStash: this.props.confirmDiscardStash,
+      confirmDiscardStash: true,
       confirmCheckoutCommit: this.props.confirmCheckoutCommit,
       confirmForcePush: this.props.confirmForcePush,
       confirmUndoCommit: this.props.confirmUndoCommit,
@@ -266,7 +266,12 @@ export class Prompts extends React.Component<
               onChange={this.onConfirmDiscardChangesPermanentlyChanged}
             />
             <Checkbox
-              label="Discarding stash"
+              label={
+                this.props.confirmDiscardStash
+                  ? 'Discarding stash'
+                  : 'Discarding stash (always confirmed)'
+              }
+              disabled={true}
               value={
                 this.state.confirmDiscardStash
                   ? CheckboxValue.On

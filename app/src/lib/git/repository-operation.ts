@@ -1232,7 +1232,7 @@ export function isReadOnlyGitCommand(args: ReadonlyArray<string>): boolean {
       !parameters.includes('--delete')
     )
   }
-  if (command === 'worktree') {
+  if (command === 'stash' || command === 'worktree') {
     return parameters[0] === 'list'
   }
   return (

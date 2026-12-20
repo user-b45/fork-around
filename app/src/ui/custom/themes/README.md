@@ -14,6 +14,7 @@ No extra presets or extensions are installed. Reimport a file to pick up changes
 | `parsers/json-parser.ts` | JSON and JSONC with comments and trailing commas |
 | `parsers/yaml-parser.ts` | Data-only YAML and YML |
 | `adapters/vscode-adapter.ts` | VS Code workbench keys, Desktop variables and base palette inference |
+| `adapters/desktop-colors.ts` | Composite overlays and adjust low-contrast labels on application, including saved imports |
 | `adapters/syntax-adapter.ts` | TextMate scope prefixes mapped to Desktop syntax colors |
 | `theme-types.ts`, `theme-validation.ts` | Shared contracts, name checks and color validation |
 | `theme-manager.ts`, `theme-storage.ts` | Preview lifecycle, persistence, rollback and validation on reload |

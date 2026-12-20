@@ -1,3 +1,4 @@
+import type { IStashOptions } from '../custom/stashes/models/stash-types'
 import { Disposable } from 'event-kit'
 
 import {
@@ -417,9 +418,10 @@ export class Dispatcher {
    */
   public selectStashedFile(
     repository: Repository,
-    file?: CommittedFileChange | null
+    file?: CommittedFileChange | null,
+    entry?: IStashEntry
   ): Promise<void> {
-    return this.appStore._selectStashedFile(repository, file)
+    return this.appStore._selectStashedFile(repository, file, entry)
   }
 
   /**
@@ -3072,26 +3074,35 @@ export class Dispatcher {
     )
   }
 
-  /**
-   * Creates a stash for the current branch. Note that this will
-   * override any stash that already exists for the current branch.
-   *
-   * @param repository
-   * @param showConfirmationDialog  Whether to show a confirmation dialog if an
-   *                                existing stash exists (defaults to true).
-   */
+  /** Adds a manual stash without replacing branch-switch saves. */
   public createStashForCurrentBranch(
     repository: Repository,
-    showConfirmationDialog: boolean = true
+    options: IStashOptions = { message: '', includeUntracked: true }
   ) {
-    return this.appStore._createStashForCurrentBranch(
-      repository,
-      showConfirmationDialog
-    )
+    return this.appStore._createStashForCurrentBranch(repository, options)
+  }
+
+  public refreshStashes(repository: Repository) {
+    return this.appStore._refreshStashes(repository)
+  }
+
+  public applyStash(repository: Repository, entry: IStashEntry) {
+    return this.appStore._popStashEntry(repository, entry, true)
   }
 
   /** Drops the given stash in the given repository */
-  public dropStash(repository: Repository, stashEntry: IStashEntry) {
+  public dropStash(
+    repository: Repository,
+    stashEntry: IStashEntry,
+    confirmed = false
+  ) {
+    if (!confirmed) {
+      return this.showPopup({
+        type: PopupType.ConfirmDiscardStash,
+        repository,
+        stash: stashEntry,
+      })
+    }
     return this.appStore._dropStashEntry(repository, stashEntry)
   }
 

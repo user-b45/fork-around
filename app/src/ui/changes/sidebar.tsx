@@ -542,7 +542,12 @@ export class ChangesSidebar extends React.Component<IChangesSidebarProps, {}> {
           onOpenItemInExternalEditor={this.onOpenItemInExternalEditor}
           onChangesListScrolled={this.props.onChangesListScrolled}
           changesListScrollTop={this.props.changesListScrollTop}
-          stashEntry={this.props.changes.stashEntry}
+          stashEntries={this.props.changes.stashEntries ?? []}
+          selectedStashSha={
+            selection.kind === ChangesSelectionKind.Stash
+              ? (selection.entry ?? this.props.changes.stashEntry)?.stashSha
+              : undefined
+          }
           isShowingStashEntry={isShowingStashEntry}
           currentBranchProtected={currentBranchProtected}
           shouldNudgeToCommit={this.props.shouldNudgeToCommit}

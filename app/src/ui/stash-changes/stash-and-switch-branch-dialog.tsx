@@ -8,7 +8,6 @@ import { Branch } from '../../models/branch'
 import { UncommittedChangesStrategy } from '../../models/uncommitted-changes-strategy'
 import { Octicon } from '../octicons'
 import * as octicons from '../octicons/octicons.generated'
-import { PopupType } from '../../models/popup'
 import { startTimer } from '../lib/timing'
 import { OkCancelButtonGroup } from '../dialog/ok-cancel-button-group'
 
@@ -67,7 +66,7 @@ export class StashAndSwitchBranch extends React.Component<
       >
         <DialogContent>
           {this.renderStashActions()}
-          {this.renderStashOverwriteWarning()}
+          {this.renderStashNotice()}
         </DialogContent>
         <DialogFooter>
           <OkCancelButtonGroup
@@ -79,7 +78,7 @@ export class StashAndSwitchBranch extends React.Component<
     )
   }
 
-  private renderStashOverwriteWarning() {
+  private renderStashNotice() {
     if (
       !this.props.hasAssociatedStash ||
       this.state.selectedStashAction !== StashAction.StashOnCurrentBranch
@@ -89,8 +88,7 @@ export class StashAndSwitchBranch extends React.Component<
 
     return (
       <Row>
-        <Octicon symbol={octicons.alert} /> Your current stash will be
-        overwritten by creating a new stash
+        <Octicon symbol={octicons.info} /> Your previous stashes will be kept.
       </Row>
     )
   }
@@ -128,21 +126,8 @@ export class StashAndSwitchBranch extends React.Component<
   }
 
   private onSubmit = async () => {
-    const { repository, branchToCheckout, dispatcher, hasAssociatedStash } =
-      this.props
+    const { repository, branchToCheckout, dispatcher } = this.props
     const { selectedStashAction } = this.state
-
-    if (
-      selectedStashAction === StashAction.StashOnCurrentBranch &&
-      hasAssociatedStash
-    ) {
-      dispatcher.showPopup({
-        type: PopupType.ConfirmOverwriteStash,
-        repository,
-        branchToCheckout,
-      })
-      return
-    }
 
     this.setState({ isStashingChanges: true })
 

@@ -5,7 +5,6 @@ import { Dispatcher } from '../dispatcher'
 import { Row } from '../lib/row'
 import { IStashEntry } from '../../models/stash-entry'
 import { OkCancelButtonGroup } from '../dialog/ok-cancel-button-group'
-import { Checkbox, CheckboxValue } from '../lib/checkbox'
 
 interface IConfirmDiscardStashProps {
   readonly dispatcher: Dispatcher
@@ -17,7 +16,6 @@ interface IConfirmDiscardStashProps {
 
 interface IConfirmDiscardStashState {
   readonly isDiscarding: boolean
-  readonly confirmDiscardStash: boolean
 }
 /**
  * Dialog to confirm dropping a stash
@@ -31,7 +29,6 @@ export class ConfirmDiscardStashDialog extends React.Component<
 
     this.state = {
       isDiscarding: false,
-      confirmDiscardStash: props.askForConfirmationOnDiscardStash,
     }
   }
 
@@ -52,33 +49,20 @@ export class ConfirmDiscardStashDialog extends React.Component<
       >
         <DialogContent>
           <Row id="discard-stash-warning-message">
-            Are you sure you want to discard these stashed changes?
+            Discard stash {this.props.stash.stashSha.slice(0, 8)}
+            {this.props.stash.branchName &&
+              ' from ' + this.props.stash.branchName}
+            ? This cannot be undone.
           </Row>
-          <Row>
-            <Checkbox
-              label="Do not show this message again"
-              value={
-                this.state.confirmDiscardStash
-                  ? CheckboxValue.Off
-                  : CheckboxValue.On
-              }
-              onChange={this.onAskForConfirmationOnDiscardStashChanged}
-            />
-          </Row>
+          {!this.props.askForConfirmationOnDiscardStash && (
+            <Row>Deleting a stash always requires confirmation.</Row>
+          )}
         </DialogContent>
         <DialogFooter>
           <OkCancelButtonGroup destructive={true} okButtonText="Discard" />
         </DialogFooter>
       </Dialog>
     )
-  }
-
-  private onAskForConfirmationOnDiscardStashChanged = (
-    event: React.FormEvent<HTMLInputElement>
-  ) => {
-    const value = !event.currentTarget.checked
-
-    this.setState({ confirmDiscardStash: value })
   }
 
   private onSubmit = async () => {
@@ -89,8 +73,7 @@ export class ConfirmDiscardStashDialog extends React.Component<
     })
 
     try {
-      dispatcher.setConfirmDiscardStashSetting(this.state.confirmDiscardStash)
-      await dispatcher.dropStash(repository, stash)
+      await dispatcher.dropStash(repository, stash, true)
     } finally {
       this.setState({
         isDiscarding: false,

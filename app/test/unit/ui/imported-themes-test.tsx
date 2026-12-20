@@ -11,6 +11,11 @@ import { ThemePicker } from '../../../src/ui/custom/themes/components/theme-pick
 import { importTheme } from '../../../src/ui/custom/themes/parsers/import-theme'
 import { parseJSONTheme } from '../../../src/ui/custom/themes/parsers/json-parser'
 import { parseYAMLTheme } from '../../../src/ui/custom/themes/parsers/yaml-parser'
+import {
+  contrast,
+  desktopColors,
+} from '../../../src/ui/custom/themes/adapters/desktop-colors'
+import { syntaxColors } from '../../../src/ui/custom/themes/adapters/syntax-adapter'
 import { adaptColors } from '../../../src/ui/custom/themes/adapters/vscode-adapter'
 import {
   ThemeManager,
@@ -223,5 +228,82 @@ describe('Theme library', () => {
       view.unmount()
       themeManager.cancel()
     }
+  })
+})
+
+describe('Desktop color adaptation', () => {
+  it('keeps translucent line numbers, file paths and syntax readable on light and dark surfaces', () => {
+    for (const [background, foreground] of [
+      ['#1a1b26', '#a9b1d6'],
+      ['#edeef2', '#282930'],
+      ['#000', '#a6accd'],
+    ]) {
+      const mapped = adaptColors({
+        'editor.background': background,
+        'editor.foreground': foreground,
+        'sideBar.background': background,
+        'sideBar.foreground': '#7775',
+        descriptionForeground: '#6666',
+        'editorLineNumber.foreground': '#767c9d50',
+        'editor.selectionBackground': '#717cb425',
+        'editorGutter.background': '#0000',
+        'editorGutter.addedBackground': '#5fb3a140',
+        'editorGutter.deletedBackground': '#d0679d40',
+        'diffEditor.insertedTextBackground': '#50647715',
+        'diffEditor.removedTextBackground': '#d0679d20',
+      })
+      assert.equal(mapped['diff-add-background-color'], undefined)
+      const colors = desktopColors({
+        ...mapped,
+        'syntax-comment-color': '#7776',
+      })
+      for (const kind of ['', 'add-', 'delete-']) {
+        const gutter = colors['diff-' + kind + 'gutter-background-color']
+        assert.ok(contrast(gutter, colors['diff-line-number-color']) >= 4.5)
+        assert.ok(
+          contrast(
+            colors['diff-' + kind + 'background-color'] ?? background,
+            colors['syntax-comment-color']
+          ) >= 4.5
+        )
+      }
+      assert.ok(contrast(background, colors['text-secondary-color']) >= 4.5)
+      assert.ok(contrast(background, colors['custom-sidebar-fg']) >= 4.5)
+      assert.ok(
+        contrast(
+          colors['diff-selected-background-color'],
+          colors['diff-selected-text-color']
+        ) >= 4.5
+      )
+      assert.equal(colors['diff-add-inner-background-color'], '#50647715')
+      assert.notEqual(
+        colors['diff-add-background-color'],
+        colors['diff-delete-background-color']
+      )
+    }
+  })
+
+  it('composites explicit line overlays once, and fixes older duplicated word highlights', () => {
+    const source = {
+      'background-color': '#000',
+      'diff-text-color': '#fff',
+      'diff-add-background-color': '#00ff0080',
+      'diff-add-inner-background-color': '#00ff0030',
+    }
+    assert.equal(desktopColors(source)['diff-add-background-color'], '#008000')
+    const legacy = { ...source, 'diff-add-background-color': '#00ff0030' }
+    assert.notEqual(
+      desktopColors(legacy)['diff-add-background-color'],
+      '#00ff0030'
+    )
+    assert.equal(legacy['diff-add-background-color'], '#00ff0030')
+  })
+
+  it('keeps general syntax scopes ahead of language-specific exceptions', () => {
+    const mapped = syntaxColors([
+      { scope: 'keyword', settings: { foreground: '#abc' } },
+      { scope: 'keyword.operator.js', settings: { foreground: '#f00' } },
+    ])
+    assert.equal(mapped['syntax-keyword-color'], '#abc')
   })
 })

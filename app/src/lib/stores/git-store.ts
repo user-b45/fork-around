@@ -1,3 +1,4 @@
+import type { IStashListEntry } from '../../ui/custom/stashes/models/stash-types'
 import * as Path from 'path'
 import {
   getNonForkGitHubRepository,
@@ -162,7 +163,10 @@ export class GitStore extends BaseStore {
 
   private _desktopStashEntries = new Map<string, IStashEntry>()
 
-  private _stashEntryCount = 0
+  private _stashEntries: ReadonlyArray<IStashListEntry> = []
+  public get stashEntries() {
+    return this._stashEntries
+  }
 
   private _repository: Repository
 
@@ -1309,7 +1313,7 @@ export class GitStore extends BaseStore {
   }
 
   /**
-   * Refreshes the list of GitHub Desktop created stash entries for the repository
+   * Refreshes all stashes and Desktop's branch-specific lookup
    */
   public async loadStashEntries(): Promise<void> {
     return withRepositoryGitOperation(this.repository.path, 'read', () =>
@@ -1339,7 +1343,20 @@ export class GitStore extends BaseStore {
     }
 
     this._desktopStashEntries = map
-    this._stashEntryCount = stash.stashEntryCount
+    if (
+      this._stashEntries.length !== stash.entries.length ||
+      stash.entries.some((entry, i) => {
+        const previous = this._stashEntries[i]
+        return (
+          previous.stashSha !== entry.stashSha ||
+          previous.name !== entry.name ||
+          previous.description !== entry.description ||
+          previous.branchName !== entry.branchName
+        )
+      })
+    ) {
+      this._stashEntries = stash.entries
+    }
     this.emitUpdate()
 
     this.loadFilesForCurrentStashEntry()
@@ -1361,7 +1378,7 @@ export class GitStore extends BaseStore {
 
   /** The total number of stash entries */
   public get stashEntryCount(): number {
-    return this._stashEntryCount
+    return this._stashEntries.length
   }
 
   /** The number of stash entries created by Desktop */
@@ -1390,7 +1407,11 @@ export class GitStore extends BaseStore {
     })
     this.emitUpdate()
 
-    const files = await getStashedFiles(this.repository, stashEntry.stashSha)
+    const files = await getStashedFiles(
+      this.repository,
+      stashEntry.stashSha,
+      stashEntry.parents[2]
+    )
 
     // It's possible that we've refreshed the list of stash entries since we
     // started getStashedFiles. Load the latest entry for the branch and make

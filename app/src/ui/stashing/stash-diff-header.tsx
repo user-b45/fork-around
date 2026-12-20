@@ -3,9 +3,8 @@ import { IStashEntry } from '../../models/stash-entry'
 import { Dispatcher } from '../dispatcher'
 import { Repository } from '../../models/repository'
 import { PopupType } from '../../models/popup'
-import { OkCancelButtonGroup } from '../dialog/ok-cancel-button-group'
+import { Button } from '../lib/button'
 import { ErrorWithMetadata } from '../../lib/error-with-metadata'
-import { RetryActionType } from '../../models/retry-actions'
 
 interface IStashDiffHeaderProps {
   readonly stashEntry: IStashEntry
@@ -15,7 +14,7 @@ interface IStashDiffHeaderProps {
 }
 
 interface IStashDiffHeaderState {
-  readonly isRestoring: boolean
+  readonly isApplying: boolean
   readonly isDiscarding: boolean
 }
 
@@ -31,31 +30,47 @@ export class StashDiffHeader extends React.Component<
     super(props)
 
     this.state = {
-      isRestoring: false,
+      isApplying: false,
       isDiscarding: false,
     }
   }
 
   public render() {
-    const { isRestoring, isDiscarding } = this.state
+    const disabled = this.state.isApplying || this.state.isDiscarding
 
     return (
       <div className="header">
         <h3>Stashed changes</h3>
         <div className="row">
-          <OkCancelButtonGroup
-            okButtonText="Restore"
-            okButtonDisabled={isRestoring || isDiscarding}
-            onOkButtonClick={this.onRestoreClick}
-            cancelButtonText="Discard"
-            cancelButtonDisabled={isRestoring || isDiscarding}
-            onCancelButtonClick={this.onDiscardClick}
-            okButtonAriaDescribedBy="restore-description"
-          />
-          <div className="explanatory-text" id="restore-description">
+          <div className="button-group">
+            <Button
+              type="submit"
+              disabled={disabled}
+              onClick={this.onApplyClick}
+              ariaDescribedBy="apply-description"
+            >
+              Apply
+            </Button>
+            <Button
+              type="button"
+              disabled={disabled}
+              onClick={this.onPopClick}
+              ariaDescribedBy="apply-description"
+            >
+              Pop
+            </Button>
+            <Button
+              type="button"
+              disabled={disabled}
+              onClick={this.onDiscardClick}
+            >
+              Discard
+            </Button>
+          </div>
+          <div className="explanatory-text" id="apply-description">
             <span className="text">
-              <strong>Restore</strong> will move your stashed files to the
-              Changes list.
+              <strong>Apply</strong> keeps the stash. <strong>Pop</strong>{' '}
+              removes it after applying successfully.
             </span>
           </div>
         </div>
@@ -92,24 +107,23 @@ export class StashDiffHeader extends React.Component<
     }
   }
 
-  private onRestoreClick = async () => {
+  private onApplyClick = () => this.applyChanges('apply')
+  private onPopClick = () => this.applyChanges('pop')
+
+  private async applyChanges(action: 'apply' | 'pop') {
     const { dispatcher, repository, stashEntry } = this.props
 
     try {
-      this.setState({ isRestoring: true })
-      await dispatcher.popStash(repository, stashEntry)
+      this.setState({ isApplying: true })
+      if (action === 'pop') {
+        await dispatcher.popStash(repository, stashEntry)
+      } else {
+        await dispatcher.applyStash(repository, stashEntry)
+      }
     } catch (err) {
-      const errorWithMetadata = new ErrorWithMetadata(err, {
-        repository: repository,
-        retryAction: {
-          type: RetryActionType.PopStash,
-          stashEntry,
-          repository,
-        },
-      })
-      dispatcher.postError(errorWithMetadata)
+      dispatcher.postError(new ErrorWithMetadata(err, { repository }))
     } finally {
-      this.setState({ isRestoring: false })
+      this.setState({ isApplying: false })
     }
   }
 }
