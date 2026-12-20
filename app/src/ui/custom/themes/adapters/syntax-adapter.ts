@@ -25,6 +25,7 @@ export const syntaxProperties = Object.values(scopes).map(
 
 export function syntaxColors(rules: unknown) {
   const colors: Record<string, string> = {}
+  const ranks = new Map<string, number>()
   if (!Array.isArray(rules)) {
     return colors
   }
@@ -41,15 +42,24 @@ export function syntaxColors(rules: unknown) {
         continue
       }
       for (const raw of group.split(',')) {
+        if (/\s/.test(raw.trim())) {
+          continue
+        }
         const parts = raw.trim().split('.')
+        const depth = parts.length
         if (parts.length > 20) {
           continue
         }
         while (parts.length) {
           const scope = parts.join('.')
           if (Object.prototype.hasOwnProperty.call(scopes, scope)) {
-            colors['syntax-' + scopes[scope] + '-color'] =
-              rule.settings.foreground
+            // Prefer general rules over language-specific exceptions.
+            const key = 'syntax-' + scopes[scope] + '-color'
+            const rank = depth - parts.length
+            if (rank <= (ranks.get(key) ?? Infinity)) {
+              colors[key] = rule.settings.foreground
+              ranks.set(key, rank)
+            }
             break
           }
           parts.pop()

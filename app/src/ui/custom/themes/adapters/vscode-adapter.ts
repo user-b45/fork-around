@@ -9,7 +9,10 @@ const mappings: Record<string, ReadonlyArray<string>> = {
   'box-background-color': ['editor.background'],
   'box-alt-background-color': ['sideBar.background', 'panel.background'],
   'text-color': ['foreground', 'editor.foreground'],
-  'text-secondary-color': ['descriptionForeground', 'disabledForeground'],
+  'text-secondary-color': [
+    'descriptionForeground',
+    'list.deemphasizedForeground',
+  ],
   'link-button-color': ['textLink.foreground'],
   'link-button-hover-color': ['textLink.activeForeground'],
   'box-border-color': ['panel.border', 'sideBar.border', 'contrastBorder'],
@@ -18,6 +21,7 @@ const mappings: Record<string, ReadonlyArray<string>> = {
   'box-placeholder-color': ['input.placeholderForeground'],
   'focus-color': ['focusBorder'],
   'accent-color': ['focusBorder', 'button.background'],
+  'list-item-hover-background-color': ['list.hoverBackground'],
   'box-hover-background-color': ['list.hoverBackground'],
   'box-hover-text-color': ['list.hoverForeground'],
   'box-selected-active-background-color': ['list.activeSelectionBackground'],
@@ -119,11 +123,12 @@ const mappings: Record<string, ReadonlyArray<string>> = {
   ],
   'diff-line-number-color': ['editorLineNumber.foreground'],
   'diff-selected-background-color': ['editor.selectionBackground'],
-  'diff-selected-text-color': ['editor.selectionForeground'],
-  'diff-add-background-color': [
-    'diffEditor.insertedLineBackground',
-    'diffEditor.insertedTextBackground',
+  'diff-selected-text-color': [
+    'editor.selectionForeground',
+    'editorLineNumber.activeForeground',
+    'editor.foreground',
   ],
+  'diff-add-background-color': ['diffEditor.insertedLineBackground'],
   'diff-add-inner-background-color': ['diffEditor.insertedTextBackground'],
   'diff-add-gutter-background-color': [
     'diffEditorGutter.insertedLineBackground',
@@ -131,10 +136,7 @@ const mappings: Record<string, ReadonlyArray<string>> = {
   ],
   'diff-add-gutter-color': ['editorGutter.addedBackground'],
   'diff-add-text-color': ['editor.foreground'],
-  'diff-delete-background-color': [
-    'diffEditor.removedLineBackground',
-    'diffEditor.removedTextBackground',
-  ],
+  'diff-delete-background-color': ['diffEditor.removedLineBackground'],
   'diff-delete-inner-background-color': ['diffEditor.removedTextBackground'],
   'diff-delete-gutter-background-color': [
     'diffEditorGutter.removedLineBackground',
@@ -147,6 +149,16 @@ const mappings: Record<string, ReadonlyArray<string>> = {
 export const allowedProperties = new Set([
   ...Object.keys(mappings),
   ...syntaxProperties,
+  'diff-gutter-color',
+  'diff-selected-border-color',
+  'diff-selected-gutter-color',
+  'diff-add-border-color',
+  'diff-delete-border-color',
+  'diff-hunk-background-color',
+  'diff-hunk-gutter-background-color',
+  'diff-hunk-text-color',
+  'diff-hunk-border-color',
+  'diff-hunk-gutter-color',
 ])
 
 export function adaptColors(source: Colors) {
