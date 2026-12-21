@@ -2,12 +2,8 @@ name: ForkAround Windows Release
 
 on:
   push:
-    branches:
-      - fork-around
     tags:
       - 'forkaround-*'
-
-  workflow_dispatch:
 
 permissions:
   contents: write
