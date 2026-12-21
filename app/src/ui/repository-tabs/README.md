@@ -59,3 +59,9 @@ are shown first and incomplete matches are opt-in. Branch labels refresh on
 selection changes, active-branch changes and popup dismissal (no polling).
 The Add menu groups the original repository-management actions separately
 from the existing repository-tab picker, using native theme colors and icons.
+
+
+Bulk branch mutations run directly through Desktop's Dispatcher, which owns
+the mutation/resource locks. Do not wrap them in the strict read-only
+assisted-commit reconciliation scope. Integration tests exercise the service
+with the real Dispatcher and temporary Git repositories.

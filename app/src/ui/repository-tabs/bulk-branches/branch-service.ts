@@ -3,7 +3,6 @@ import { getStatus } from '../../../lib/git/status'
 import { getBranches } from '../../../lib/git/for-each-ref'
 import { listWorktrees } from '../../../lib/git/worktree'
 import { git } from '../../../lib/git/core'
-import { withRepositoryGitErrorPropagation } from '../../../lib/git/repository-operation'
 import { BranchType } from '../../../models/branch'
 import type { Repository } from '../../../models/repository'
 import { UncommittedChangesStrategy } from '../../../models/uncommitted-changes-strategy'
@@ -113,55 +112,73 @@ export async function executeBranchRequest(
         record('Skipped', blocker)
         continue
       }
-      await withRepositoryGitErrorPropagation(async () => {
-        if (request.mode === 'create') {
-          const validation = await git(
-            ['check-ref-format', '--branch', request.name],
-            repository.path,
-            'validateBulkBranch',
-            { successExitCodes: new Set([0, 128]) }
-          )
-          if (
-            validation.exitCode !== 0 ||
-            validation.stdout.trim() !== request.name
-          ) {
-            throw new Error('Invalid branch name')
+      // The Dispatcher acquires Desktop's mutation and assisted-commit resource
+      // scopes. Strict reconciliation is read-only and must not wrap checkouts.
+      if (request.mode === 'create') {
+        if (
+          !dispatcher.createBranch ||
+          (request.switchAfter && !dispatcher.checkoutBranch)
+        ) {
+          throw new Error('Branch creation is unavailable')
+        }
+        const validation = await git(
+          ['check-ref-format', '--branch', request.name],
+          repository.path,
+          'validateBulkBranch',
+          { successExitCodes: new Set([0, 128]) }
+        )
+        if (
+          validation.exitCode !== 0 ||
+          validation.stdout.trim() !== request.name
+        ) {
+          throw new Error('Invalid branch name')
+        }
+        const branch = await dispatcher.createBranch(
+          repository,
+          request.name,
+          request.ref || null,
+          true,
+          false
+        )
+        if (!branch) {
+          throw new Error('Branch creation failed')
+        }
+        if (request.switchAfter) {
+          if (!dispatcher.checkoutBranch) {
+            throw new Error('Branch checkout is unavailable')
           }
-          const branch = await dispatcher.createBranch?.(
-            repository,
-            request.name,
-            request.ref || null,
-            true,
-            false
-          )
-          if (!branch) {
-            throw new Error('Branch creation failed')
-          }
-          if (request.switchAfter) {
-            const fresh = await readBranchRepository(repository)
-            if (fresh.blocker) {
-              throw new Error(
-                'Branch created; checkout skipped: ' + fresh.blocker
-              )
-            }
-            await dispatcher.checkoutBranch?.(
-              repository,
+          const fresh = await readBranchRepository(repository)
+          const reason =
+            fresh.blocker ??
+            checkoutBlocker(
               branch,
-              UncommittedChangesStrategy.AskForConfirmation
+              fresh.branches,
+              fresh.worktrees,
+              repository.path
             )
+          if (reason) {
+            throw new Error('Branch created; checkout skipped: ' + reason)
           }
-        } else {
-          const branch = row.branches.find(item => item.ref === request.ref)
-          if (!branch) {
-            throw new Error('Branch unavailable')
-          }
-          await dispatcher.checkoutBranch?.(
+          await dispatcher.checkoutBranch(
             repository,
             branch,
             UncommittedChangesStrategy.AskForConfirmation
           )
         }
-      })
+      } else {
+        if (!dispatcher.checkoutBranch) {
+          throw new Error('Branch checkout is unavailable')
+        }
+        const branch = row.branches.find(item => item.ref === request.ref)
+        if (!branch) {
+          throw new Error('Branch unavailable')
+        }
+        await dispatcher.checkoutBranch(
+          repository,
+          branch,
+          UncommittedChangesStrategy.AskForConfirmation
+        )
+      }
       const after = await readBranchRepository(repository)
       const expected =
         request.mode === 'create'

@@ -108,3 +108,15 @@ upstream file is modified or an integration is removed.
   common local/remote branches by default, explicit optional partial matches,
   and grouped native repository-management controls. No Git mutation logic
   has been changed in this UI update.
+
+
+### Bulk branch mutation correction
+
+- `app/src/ui/changes/filter-changes-list.tsx`: distinguish the fork stash
+  panel's React key from the sibling commit-message form key to prevent
+  duplicate-key warnings while retaining repository-specific remounting.
+- Fork-owned bulk branch service: delegate each mutation directly to
+  Desktop's Dispatcher, which already owns the Git mutation scope. The
+  read-only assisted-commit reconciliation wrapper was inappropriate.
+- Fork-owned branch dialog and theme styles: use the native confirmation
+  button group in the footer and group refresh/retry with repository results.

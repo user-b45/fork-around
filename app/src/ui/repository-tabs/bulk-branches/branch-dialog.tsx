@@ -1,6 +1,11 @@
 import * as React from 'react'
 import type { Repository } from '../../../models/repository'
-import { Dialog, DialogContent, DialogFooter } from '../../dialog'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  OkCancelButtonGroup,
+} from '../../dialog'
 import { Button } from '../../lib/button'
 import type { TabDispatcher } from '../tab-sync'
 import { groupBranchAvailability } from './branch-preflight'
@@ -126,9 +131,13 @@ export function BulkBranchDialog({
       )
     )
   }, [run, repositories, reports])
-  const stop = React.useCallback(() => {
-    cancelled.current = true
-  }, [])
+  const stop = React.useCallback(
+    (event: React.MouseEvent<HTMLButtonElement>) => {
+      event.preventDefault()
+      cancelled.current = true
+    },
+    []
+  )
   const changeRef = React.useCallback(
     (event: React.ChangeEvent<HTMLSelectElement>) =>
       setRef(event.currentTarget.value),
@@ -258,7 +267,27 @@ export function BulkBranchDialog({
         />
         <div className="bulk-branch-dialog__repositories">
           <div className="bulk-branch-dialog__section-heading">
-            Repositories
+            <span>Repositories</span>
+            <div className="bulk-branch-dialog__secondary-actions">
+              <Button
+                type="button"
+                size="small"
+                onClick={reload}
+                disabled={running || loading}
+              >
+                Refresh
+              </Button>
+              {reports.some(report => report.status === 'Failed') && (
+                <Button
+                  type="button"
+                  size="small"
+                  disabled={running || loading}
+                  onClick={retry}
+                >
+                  Retry failed
+                </Button>
+              )}
+            </div>
           </div>
           <ul className="bulk-branch-dialog__results">
             {rows.map(row => {
@@ -283,26 +312,12 @@ export function BulkBranchDialog({
         </div>
       </DialogContent>
       <DialogFooter>
-        <Button type="button" onClick={reload} disabled={running || loading}>
-          Refresh
-        </Button>
-        {running ? (
-          <Button type="button" onClick={stop}>
-            Cancel remaining
-          </Button>
-        ) : (
-          <Button type="button" onClick={onDismissed}>
-            Close
-          </Button>
-        )}
-        {reports.some(report => report.status === 'Failed') && (
-          <Button type="button" disabled={running} onClick={retry}>
-            Retry failed
-          </Button>
-        )}
-        <Button type="submit" disabled={!ready}>
-          {mode === 'create' ? 'Create' : 'Switch'}
-        </Button>
+        <OkCancelButtonGroup
+          okButtonText={mode === 'create' ? 'Create' : 'Switch'}
+          okButtonDisabled={!ready}
+          cancelButtonText={running ? 'Cancel remaining' : 'Close'}
+          onCancelButtonClick={running ? stop : undefined}
+        />
       </DialogFooter>
     </Dialog>
   )

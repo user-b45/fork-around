@@ -1218,7 +1218,7 @@ export class FilterChangesList extends React.Component<
     } = this.props
     return (
       <StashPanel
-        key={repository.id}
+        key={`stash-panel-${repository.id}`}
         repository={repository}
         dispatcher={dispatcher}
         entries={stashEntries}

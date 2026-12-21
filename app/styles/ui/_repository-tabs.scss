@@ -412,7 +412,17 @@ body[data-repo-indicator='Outline'] .repository-tabs__tab.active {
   }
 
   &__section-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing);
     border-bottom: var(--base-border);
+  }
+
+  &__secondary-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-half);
   }
 
   &__results {
