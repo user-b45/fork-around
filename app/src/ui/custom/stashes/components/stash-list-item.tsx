@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { createObservableRef } from '../../../lib/observable-ref'
 import { Tooltip, TooltipDirection } from '../../../lib/tooltip'
-import type { IStashListEntry } from '../models/stash-types'
+import type { IStashListEntry } from '../../../../lib/custom/stashes/models/stash-types'
 
 export const StashListItem = React.memo(function StashItem({
   entry,

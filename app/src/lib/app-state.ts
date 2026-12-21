@@ -1,4 +1,4 @@
-import type { IStashListEntry } from '../ui/custom/stashes/models/stash-types'
+import type { IStashListEntry } from './custom/stashes/models/stash-types'
 import type {
   CopilotModelsByAccount,
   CopilotModelSelectionsByAccount,

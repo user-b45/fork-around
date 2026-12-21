@@ -1,4 +1,4 @@
-import type { IStashOptions } from '../custom/stashes/models/stash-types'
+import type { IStashOptions } from '../../lib/custom/stashes/models/stash-types'
 import { Disposable } from 'event-kit'
 
 import {
@@ -745,13 +745,15 @@ export class Dispatcher {
     repository: Repository,
     name: string,
     startPoint: string | null,
-    noTrackOption: boolean = false
+    noTrackOption: boolean = false,
+    checkoutBranch: boolean = true
   ): Promise<Branch | undefined> {
     return this.appStore._createBranch(
       repository,
       name,
       startPoint,
-      noTrackOption
+      noTrackOption,
+      checkoutBranch
     )
   }
 

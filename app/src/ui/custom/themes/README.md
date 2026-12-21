@@ -33,7 +33,7 @@ Additional files below are relative to `app/`.
 | Changed | `src/ui/app-theme.tsx` | Apply the selected base and imported overrides at startup and on changes |
 | Changed | `src/ui/preferences/appearance.tsx`, `src/ui/preferences/preferences.tsx` | Render the picker and connect Save and Cancel |
 | Changed | `styles/desktop.scss` | Load the feature stylesheet after repository tab styles |
-| Changed | `src/ui/repository-tabs.tsx`, `src/ui/repository-tabs/tab-actions.tsx`, `styles/ui/_repository-tabs.scss` | Tab icons and aligned fetch and pull menu rows |
+| Changed | `src/ui/repository-tabs/repository-tabs.tsx`, `src/ui/repository-tabs/tab-actions.tsx`, `styles/ui/_repository-tabs.scss` | Tab icons and aligned fetch and pull menu rows |
 | Changed | `test/unit/ui/tab-sync-test.ts` | Stable icon assignment coverage |
 | Changed | `package.json`, `package-lock.json` | Pin jsonc-parser and yaml |
 

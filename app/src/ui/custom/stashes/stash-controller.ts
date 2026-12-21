@@ -2,9 +2,9 @@ import * as React from 'react'
 import type { Repository } from '../../../models/repository'
 import type { Dispatcher } from '../../dispatcher'
 import { WorkingDirectoryStatus } from '../../../models/status'
-import { DiffSelectionType } from '../../../models/diff'
-import type { IStashListEntry } from './models/stash-types'
-import { stashAdapter, stashPaths } from './stash-adapter'
+import { getEligibleStashFiles, stashPaths } from '../../../lib/custom/stashes'
+import type { IStashListEntry } from '../../../lib/custom/stashes'
+import { stashAdapter } from './stash-adapter'
 
 export interface IStashPanelProps {
   readonly repository: Repository
@@ -79,12 +79,7 @@ export function useStashController({
   const eligible = React.useMemo(
     () =>
       expanded
-        ? workingDirectory.files.filter(
-            file =>
-              (untracked || !file.isUntracked()) &&
-              (!selectedOnly ||
-                file.selection.getSelectionType() === DiffSelectionType.All)
-          )
+        ? getEligibleStashFiles(workingDirectory.files, untracked, selectedOnly)
         : [],
     [expanded, workingDirectory, untracked, selectedOnly]
   )

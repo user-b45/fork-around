@@ -1,0 +1,392 @@
+import { describe, it, TestContext } from 'node:test'
+import assert from 'node:assert'
+import { readFile, writeFile } from 'fs/promises'
+import { join } from 'path'
+import { exec } from 'dugite'
+import { Repository } from '../../../src/models/repository'
+import {
+  applyStashEntry,
+  createManualStash,
+  dropDesktopStashEntry,
+  getStashedFiles,
+  getStashes,
+  popStashEntry,
+  resolveStash,
+  stashPaths,
+} from '../../../src/lib/custom/stashes'
+import {
+  createDesktopStashEntry,
+  getLastDesktopStashEntryForBranch,
+} from '../../../src/lib/git/stash'
+import { setupEmptyRepository } from '../../helpers/repositories'
+import { getStatusOrThrow } from '../../helpers/status'
+import { getCommitDiff } from '../../../src/lib/git/diff'
+import { AppFileStatusKind } from '../../../src/models/status'
+import { DiffType } from '../../../src/models/diff'
+
+async function runGit(repository: Repository, args: ReadonlyArray<string>) {
+  const result = await exec([...args], repository.path)
+  assert.equal(result.exitCode, 0, result.stderr)
+  return result.stdout.trim()
+}
+
+async function setup(t: TestContext) {
+  const repository = await setupEmptyRepository(t)
+  await runGit(repository, ['config', 'core.autocrlf', 'false'])
+  await writeFile(join(repository.path, 'one.txt'), 'original\n')
+  await writeFile(join(repository.path, 'two.txt'), 'original\n')
+  await runGit(repository, ['add', '--all'])
+  await runGit(repository, ['commit', '-m', 'initial'])
+  return repository
+}
+
+async function save(repository: Repository, message: string, change: string) {
+  await writeFile(join(repository.path, 'one.txt'), change)
+  assert.equal(
+    await createManualStash(repository, { message, includeUntracked: true }),
+    true
+  )
+  return (await getStashes(repository)).entries[0]
+}
+
+describe('ForkAround multi-stash Git operations', () => {
+  it('lists manual, CLI and Desktop stashes newest first without replacing earlier saves', async t => {
+    const repository = await setup(t)
+    const first = await save(repository, 'first', 'first\n')
+    await writeFile(join(repository.path, 'one.txt'), 'automatic\n')
+    assert(await createDesktopStashEntry(repository, 'master', []))
+    const automatic = await getLastDesktopStashEntryForBranch(
+      repository,
+      'master'
+    )
+    assert(automatic)
+    await writeFile(join(repository.path, 'one.txt'), 'external\n')
+    await runGit(repository, ['stash', 'push', '-m', 'external'])
+    const { entries, desktopEntries } = await getStashes(repository)
+    assert.equal(entries.length, 3)
+    assert.equal(entries[0].description, 'external')
+    assert.equal(entries[1].stashSha, automatic.stashSha)
+    assert.equal(entries[2].stashSha, first.stashSha)
+    assert.deepEqual(
+      desktopEntries.map(entry => entry.stashSha),
+      [automatic.stashSha]
+    )
+    assert.equal(await runGit(repository, ['status', '--porcelain']), '')
+  })
+
+  it('does not create a stash for an empty selection, clean tree or reserved marker', async t => {
+    const repository = await setup(t)
+    assert.equal(
+      await createManualStash(repository, {
+        message: '',
+        includeUntracked: true,
+      }),
+      false
+    )
+    await writeFile(join(repository.path, 'one.txt'), 'changed\n')
+    for (const paths of [[], [''], ['one.txt\0two.txt']]) {
+      assert.equal(
+        await createManualStash(repository, {
+          message: '',
+          includeUntracked: true,
+          paths,
+        }),
+        false
+      )
+    }
+    await assert.rejects(
+      createManualStash(repository, {
+        message: '!!GitHub_Desktop<master>',
+        includeUntracked: true,
+      }),
+      /reserved/
+    )
+    assert.equal((await getStashes(repository)).entries.length, 0)
+    assert.equal(
+      await readFile(join(repository.path, 'one.txt'), 'utf8'),
+      'changed\n'
+    )
+  })
+
+  it('saves only selected literal paths and leaves unchecked files unchanged', async t => {
+    const repository = await setup(t)
+    await writeFile(join(repository.path, 'one.txt'), 'selected\n')
+    await writeFile(join(repository.path, 'two.txt'), 'unchecked\n')
+    assert(
+      await createManualStash(repository, {
+        message: 'selected',
+        includeUntracked: false,
+        paths: ['one.txt'],
+      })
+    )
+    assert.equal(
+      await readFile(join(repository.path, 'one.txt'), 'utf8'),
+      'original\n'
+    )
+    assert.equal(
+      await readFile(join(repository.path, 'two.txt'), 'utf8'),
+      'unchecked\n'
+    )
+    const entry = (await getStashes(repository)).entries[0]
+    assert.deepEqual(
+      (await getStashedFiles(repository, entry.stashSha)).map(
+        file => file.path
+      ),
+      ['one.txt']
+    )
+  })
+
+  it('rejects selected saves with unrelated staged changes without discarding them', async t => {
+    const repository = await setup(t)
+    await writeFile(join(repository.path, 'one.txt'), 'selected\n')
+    await writeFile(join(repository.path, 'two.txt'), 'staged\n')
+    await runGit(repository, ['add', '--', 'two.txt'])
+    const before = await runGit(repository, ['status', '--porcelain'])
+    await assert.rejects(
+      createManualStash(repository, {
+        message: '',
+        includeUntracked: false,
+        paths: ['one.txt'],
+      }),
+      /Unstage unchecked files/
+    )
+    assert.equal(await runGit(repository, ['status', '--porcelain']), before)
+    assert.equal((await getStashes(repository)).entries.length, 0)
+  })
+
+  it('stashes both sides of a selected rename', async t => {
+    const repository = await setup(t)
+    await runGit(repository, ['mv', 'one.txt', 'renamed.txt'])
+    await writeFile(join(repository.path, 'two.txt'), 'unchecked\n')
+    const status = await getStatusOrThrow(repository)
+    const rename = status.workingDirectory.files.find(
+      file => file.status.kind === AppFileStatusKind.Renamed
+    )
+    assert(rename)
+    assert.deepEqual(stashPaths([rename]), ['one.txt', 'renamed.txt'])
+    assert(
+      await createManualStash(repository, {
+        message: 'rename',
+        includeUntracked: false,
+        paths: stashPaths([rename]),
+      })
+    )
+    assert.equal(
+      await runGit(repository, ['status', '--porcelain']),
+      'M two.txt'
+    )
+    const entry = (await getStashes(repository)).entries[0]
+    assert(await popStashEntry(repository, entry.stashSha))
+    assert.equal(
+      await readFile(join(repository.path, 'renamed.txt'), 'utf8'),
+      'original\n'
+    )
+    await assert.rejects(readFile(join(repository.path, 'one.txt')), {
+      code: 'ENOENT',
+    })
+    assert.equal(
+      await readFile(join(repository.path, 'two.txt'), 'utf8'),
+      'unchecked\n'
+    )
+  })
+
+  it('refuses mixed staged deletions and selected unstaged changes without modifying either', async t => {
+    const repository = await setup(t)
+    await runGit(repository, ['mv', 'one.txt', 'renamed.txt'])
+    await writeFile(join(repository.path, 'two.txt'), 'unstaged\n')
+    const before = await runGit(repository, ['status', '--porcelain'])
+    await assert.rejects(
+      createManualStash(repository, {
+        message: '',
+        includeUntracked: true,
+        paths: ['one.txt', 'renamed.txt', 'two.txt'],
+      }),
+      /Stash fully staged renames or deletions separately/
+    )
+    assert.equal(await runGit(repository, ['status', '--porcelain']), before)
+    assert.equal((await getStashes(repository)).entries.length, 0)
+    assert.equal(
+      await readFile(join(repository.path, 'two.txt'), 'utf8'),
+      'unstaged\n'
+    )
+    assert.equal(
+      await readFile(join(repository.path, 'renamed.txt'), 'utf8'),
+      'original\n'
+    )
+  })
+
+  it('removes only the literal selected untracked path after saving it', async t => {
+    const repository = await setup(t)
+    await writeFile(join(repository.path, '[a].txt'), 'selected\n')
+    await writeFile(join(repository.path, 'a.txt'), 'unchecked\n')
+    assert(
+      await createManualStash(repository, {
+        message: '',
+        includeUntracked: true,
+        paths: ['[a].txt'],
+      })
+    )
+    await assert.rejects(readFile(join(repository.path, '[a].txt')), {
+      code: 'ENOENT',
+    })
+    assert.equal(
+      await readFile(join(repository.path, 'a.txt'), 'utf8'),
+      'unchecked\n'
+    )
+    const entry = (await getStashes(repository)).entries[0]
+    assert.deepEqual(
+      (await getStashedFiles(repository, entry.stashSha, entry.parents[2])).map(
+        file => file.path
+      ),
+      ['[a].txt']
+    )
+    assert(await popStashEntry(repository, entry.stashSha))
+    assert.equal(
+      await readFile(join(repository.path, '[a].txt'), 'utf8'),
+      'selected\n'
+    )
+  })
+
+  it('excludes untracked files unless requested and previews the third-parent diff', async t => {
+    const repository = await setup(t)
+    await writeFile(join(repository.path, 'one.txt'), 'tracked\n')
+    await writeFile(join(repository.path, 'new file.txt'), 'untracked\n')
+    assert(
+      await createManualStash(repository, {
+        message: 'tracked',
+        includeUntracked: false,
+      })
+    )
+    assert.equal(
+      await readFile(join(repository.path, 'new file.txt'), 'utf8'),
+      'untracked\n'
+    )
+    await writeFile(join(repository.path, 'one.txt'), 'second tracked\n')
+    assert(
+      await createManualStash(repository, {
+        message: 'both',
+        includeUntracked: true,
+      })
+    )
+    const entry = (await getStashes(repository)).entries[0]
+    assert(entry.parents[2])
+    const files = await getStashedFiles(
+      repository,
+      entry.stashSha,
+      entry.parents[2]
+    )
+    const untracked = files.find(file => file.path === 'new file.txt')
+    assert(untracked)
+    assert.equal(untracked.commitish, entry.parents[2])
+    assert(files.some(file => file.path === 'one.txt'))
+    const diff = await getCommitDiff(repository, untracked, untracked.commitish)
+    assert(diff.kind === DiffType.Text)
+    assert(diff.hunks.length > 0)
+    await assert.rejects(readFile(join(repository.path, 'new file.txt')), {
+      code: 'ENOENT',
+    })
+    assert(await popStashEntry(repository, entry.stashSha))
+    assert.equal(
+      await readFile(join(repository.path, 'new file.txt'), 'utf8'),
+      'untracked\n'
+    )
+  })
+
+  it('applies an older stash without removing it, then pops that exact SHA', async t => {
+    const repository = await setup(t)
+    const first = await save(repository, 'first', 'first\n')
+    const second = await save(repository, 'second', 'second\n')
+    assert(await applyStashEntry(repository, first.stashSha))
+    assert.equal(
+      await readFile(join(repository.path, 'one.txt'), 'utf8'),
+      'first\n'
+    )
+    assert.deepEqual(
+      (await getStashes(repository)).entries.map(entry => entry.stashSha),
+      [second.stashSha, first.stashSha]
+    )
+    await runGit(repository, ['restore', '--', 'one.txt'])
+    assert(await popStashEntry(repository, first.stashSha))
+    assert.equal(
+      await readFile(join(repository.path, 'one.txt'), 'utf8'),
+      'first\n'
+    )
+    assert.deepEqual(
+      (await getStashes(repository)).entries.map(entry => entry.stashSha),
+      [second.stashSha]
+    )
+  })
+
+  it('resolves a changed stash index by SHA, and refuses ambiguous references', async t => {
+    const repository = await setup(t)
+    const first = await save(repository, 'first', 'first\n')
+    const second = await save(repository, 'second', 'second\n')
+    assert.equal(
+      (await resolveStash(repository, first.stashSha))?.name,
+      'refs/stash@{1}'
+    )
+    assert(await dropDesktopStashEntry(repository, first.stashSha))
+    assert.equal(await dropDesktopStashEntry(repository, first.stashSha), false)
+    await assert.rejects(
+      applyStashEntry(repository, first.stashSha),
+      /no longer exists/
+    )
+    await save(repository, 'third', 'third\n')
+    await runGit(repository, [
+      'stash',
+      'store',
+      '-m',
+      'duplicate',
+      second.stashSha,
+    ])
+    await assert.rejects(
+      dropDesktopStashEntry(repository, second.stashSha),
+      /Multiple stash references/
+    )
+    assert.equal((await getStashes(repository)).entries.length, 3)
+  })
+
+  it('keeps a conflicting pop and unrelated stash in the reflog', async t => {
+    const repository = await setup(t)
+    const first = await save(repository, 'conflicting', 'stash change\n')
+    const second = await save(repository, 'unrelated', 'other change\n')
+    await writeFile(join(repository.path, 'one.txt'), 'committed change\n')
+    await runGit(repository, ['commit', '-am', 'diverge'])
+    assert.equal(await popStashEntry(repository, first.stashSha), false)
+    assert(
+      (await getStatusOrThrow(repository)).workingDirectory.files.some(
+        file => file.status.kind === AppFileStatusKind.Conflicted
+      )
+    )
+    assert.deepEqual(
+      (await getStashes(repository)).entries.map(entry => entry.stashSha),
+      [second.stashSha, first.stashSha]
+    )
+  })
+
+  it('preserves two automatic saves from a branch when switching branches', async t => {
+    const repository = await setup(t)
+    await writeFile(join(repository.path, 'one.txt'), 'first\n')
+    assert(await createDesktopStashEntry(repository, 'master', []))
+    const first = await getLastDesktopStashEntryForBranch(repository, 'master')
+    assert(first)
+    await runGit(repository, ['checkout', '-b', 'feature'])
+    await runGit(repository, ['checkout', 'master'])
+    await writeFile(join(repository.path, 'one.txt'), 'second\n')
+    assert(await createDesktopStashEntry(repository, 'master', []))
+    await runGit(repository, ['checkout', 'feature'])
+    assert.equal(
+      await getLastDesktopStashEntryForBranch(repository, 'feature'),
+      null
+    )
+    const latest = await getLastDesktopStashEntryForBranch(repository, 'master')
+    assert(latest)
+    assert.notEqual(latest.stashSha, first.stashSha)
+    assert.deepEqual(
+      (await getStashes(repository)).desktopEntries.map(
+        entry => entry.stashSha
+      ),
+      [latest.stashSha, first.stashSha]
+    )
+  })
+})

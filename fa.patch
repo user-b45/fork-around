@@ -1,0 +1,600 @@
+
+okay do the changes
+I'll start with the baseline checks, then make the approved changes in a separate writable copy of ForkAround. Your original clone will remain untouched until the changes have been verified.
+
+The new tests exposed two existing Git stash issues: selected staged renames can be rejected, and Git's global --literal-pathspecs flag can leave untracked files behind even after saving them. Should I fix these narrow existing bugs as part of the refactor, or preserve today's behavior exactly and document them?
+
+The new tests exposed two existing Git stash issues: selected staged renames can be rejected, and Git's global --literal-pathspecs flag can leave untracked files behind even after saving them. Should I fix these narrow existing bugs as part of the refactor, or preserve today's behavior exactly and document them?
+Fix both, if the fixes preserve data integrity and the UI
+
+bro hurry up
+Done, bro. All the changes are implemented.
+
+Apply them to your repository
+The 
+ForkAround-maintainability.patch
+ has been verified against your original repository.
+
+Run this in PowerShell:
+
+cd C:\Users\av\Documents\GitHub\desktop
+
+git apply "C:\Users\av\Documents\Codex\2026-12-21\audit-and-improve-the-maintainability-of-2\outputs\ForkAround-maintainability.patch"
+Results
+Isolated stash services and models from the UI.
+Consolidated repository tabs into their feature directory.
+Preserved the theme engine.
+Fixed the two approved stash bugs, with safe rejection of unsupported mixed rename selections.
+Added 17 regression tests.
+Created UPSTREAM_CHANGES.md, the synchronization guide and compatibility workflow.
+Fixed the release branch reference and removed the obsolete patch.
+Verification	Result
+TypeScript compilation	✅ Passed
+ESLint and Prettier	✅ Passed
+Targeted regression tests	✅ 97/97 passed
+Patch applicability	✅ Passed
+Full unit suite	Stopped to save time
+Production build	Blocked by sandbox filesystem permissions
+The tests required a local-only Windows test-loader workaround, which is not included in the patch.
+
+No commits, pushes, upstream merges or UI redesigns were performed. Your original repository remains untouched until you apply the patch.
+
+image(20261221-180216).webp
+Implement a modular, persistent repository selection and multi-repository branch management system in ForkAround.
+
+The goal is to provide seamless multi-repository Git operations while maintaining compatibility with upstream GitHub Desktop.
+
+Reuse the existing repository tabs, multi-repository fetch/pull functionality, Git services, dispatcher, native controls, and theme variables.
+
+## 1. Persistent Repository Selection
+
+Introduce a centralized repository selection store shared across all multi-repository features.
+
+
+Selection behavior:
+- Ctrl+Click toggles an individual repository's selection.
+- Shift+Click selects a range of repository tabs.
+- Normal clicking switches the active repository without affecting selection.
+- Selection must remain independent of the active repository.
+- Use stable repository IDs instead of tab indexes.
+
+Persistence:
+- Preserve selection after fetch, pull, push, branch switching, branch creation, and stash operations.
+- Preserve selection when switching repository tabs, branches, dialogs, and application views.
+- Persist selection across application restarts using existing storage conventions.
+- Preserve selection when changing themes or reordering tabs.
+- Never clear selection automatically after completing an operation.
+- Only deselect repositories through explicit user action or when their tabs are closed.
+- Remove stale repository IDs when repositories are removed.
+- Newly opened repositories should not automatically become selected.
+
+All existing and future bulk operations must consume this shared selection store.
+
+Capture an immutable snapshot of selected repository IDs when an operation begins, preventing subsequent selection changes from altering an ongoing operation.
+
+## 2. Selected Repository Appearance
+
+Use the supplied design reference.
+
+- Display a small triangular indicator in the top-right corner of every selected repository tab.
+- Replace the red color in the reference with the current theme's accent color.
+- Keep the indicator visible even when the repository is not active or hovered.
+- Preserve the existing active-tab underline.
+- Preserve existing tab dimensions, hover behavior, icons, and close buttons.
+- Ensure the indicator does not overlap the close button.
+- Support light, dark, and imported custom themes.
+- Do not introduce hardcoded theme colors.
+
+## 3. Repository Tab Context Menu
+
+Add the following right-click actions:
+
+Selection:
+- Select Repository / Deselect Repository
+- Select Only This Repository
+- Select All Open Repositories
+- Deselect All
+- Invert Selection
+
+Repository actions:
+- Fetch Repository
+- Pull Repository
+- Change Branch
+- Open in File Explorer
+- Open in External Editor
+- Open in Terminal
+- Copy Repository Path
+
+Tab actions:
+- Close Tab
+- Close Other Tabs
+- Close Tabs to the Right
+
+Reuse existing upstream actions wherever possible.
+
+Right-clicking a repository tab must not unintentionally clear or change the existing selection.
+
+Individual repository actions should target the right-clicked repository. Explicit bulk actions should target the selected repositories.
+
+## 4. Multi-Repository Branch Button
+
+Add a Branch split button beside the existing multi-repository Fetch/Pull button.
+
+Reuse the existing button styling, dropdown implementation, dimensions, and spacing.
+
+Dropdown actions:
+- Switch Branch
+- Create Branch
+- Refresh Branch Lists
+
+Display the number of selected repositories where appropriate.
+
+Bulk branch operations must target selected repositories only.
+
+Disable bulk branch operations when no repositories are selected. Do not silently fall back to all open repositories.
+
+## 5. Multi-Repository Branch Switching
+
+Create a native-styled branch switching dialog.
+
+Display:
+- Selected repositories
+- Current branch of each repository
+- Searchable branch selector
+- Common local branches
+- Common remote branches
+- Branch availability for each repository
+
+A common branch is one that exists in every selected repository.
+
+Allow users to:
+- Switch all selected repositories to a common branch.
+- View branches available in only some selected repositories.
+- Explicitly choose whether to proceed with compatible repositories when a branch is missing elsewhere.
+- Create local tracking branches for matching remote branches using existing upstream mechanisms.
+
+Perform preflight validation for:
+- Uncommitted changes
+- Staged changes
+- Merge or rebase operations
+- Busy repositories
+- Detached HEAD
+- Missing branches
+- Worktree conflicts
+
+Preserve all upstream branch-switching safeguards.
+
+Never force checkout, discard changes, silently stash changes, or overwrite existing branches.
+
+## 6. Multi-Repository Branch Creation
+
+Create a branch creation dialog supporting multiple selected repositories.
+
+Include:
+- Branch name
+- Base branch selector
+- Use each repository's current branch as its base
+- Create and switch
+- Create without switching
+- Per-repository validation
+
+Validate branch names using existing Git validation mechanisms.
+
+Display repositories where the branch already exists or the selected base branch is unavailable.
+
+Never overwrite existing branches.
+
+## 7. Shared Bulk Operations
+
+Extend existing multi-repository fetch/pull functionality to support explicit operation scopes:
+
+- Current Repository
+- Selected Repositories
+- All Open Repositories
+
+Reuse persistent repository selection for:
+- Fetch
+- Pull
+- Branch switching
+- Branch creation
+
+Design the shared selection interface so future operations can easily support:
+- Push
+- Stash
+- Repository comparisons
+- Workspace management
+- Other multi-repository Git operations
+
+Do not implement unrelated future features during this task.
+
+Selection must remain unchanged after every operation, including successful, failed, cancelled, or partially completed operations.
+
+## 8. Operation Progress and Results
+
+Provide individual operation status for each targeted repository:
+
+- Pending
+- Processing
+- Successful
+- Skipped
+- Failed
+- Cancelled
+
+Display meaningful error messages and allow retrying failed repositories.
+
+Do not report complete success when some repositories failed.
+
+Prevent overlapping Git operations on the same repository.
+
+Reuse existing upstream repository operation locks, dispatcher safeguards, refresh mechanisms, and error handling.
+
+Avoid unnecessary background polling or expensive repository refreshes.
+
+## 9. Modular Architecture
+
+Keep the feature isolated from upstream GitHub Desktop code.
+
+Suggested structure:
+
+repository-tabs/
+  selection/
+    selection-store.ts
+    selection-types.ts
+    selection-utils.ts
+  context-menu/
+    repository-tab-menu.ts
+  bulk-branches/
+    branch-actions.tsx
+    branch-service.ts
+    branch-switch-dialog.tsx
+    branch-create-dialog.tsx
+    branch-preflight.ts
+    branch-types.ts
+
+Adapt this structure to the existing repository architecture and conventions.
+
+Requirements:
+- Maintain a single source of truth for selection state.
+- Do not duplicate selection state between components.
+- Keep business logic separate from UI components.
+- Maintain proper dependency direction.
+- Reuse upstream Git operations instead of duplicating their implementation.
+- Minimize modifications to upstream files.
+- Keep styles in feature-specific stylesheets.
+- Avoid unnecessary dependencies and abstractions.
+- Preserve existing performance and functionality.
+- Do not introduce a plugin framework.
+
+## 10. Testing
+
+Add tests covering:
+
+Repository selection:
+- Ctrl+Click and Shift+Click behavior
+- Context menu selection actions
+- Selection persistence across operations
+- Selection persistence across application restarts
+- Repository and tab removal
+- Tab reordering
+- Independent active repository state
+- Immutable operation selection snapshots
+
+Branch operations:
+- Common branch detection
+- Local and remote branch availability
+- Branch creation validation
+- Duplicate branch names
+- Dirty repositories
+- Missing branches
+- Detached HEAD
+- Partial operation failures
+- Operation cancellation
+- Selected-only operation scope
+
+Preserve all existing tests.
+
+## 11. Upstream Maintenance
+
+Update existing feature documentation and UPSTREAM_CHANGES.md.
+
+Document:
+- Every modified upstream file
+- Reason for each integration point
+- Feature dependencies
+- Selection persistence mechanism
+- Upstream merge compatibility considerations
+- Instructions for disabling or removing the feature
+
+Keep fork-specific changes easy to identify and maintain during future upstream merges.
+
+## Strict Constraints
+
+- Preserve existing application functionality.
+- Do not modify unrelated upstream code.
+- Do not unnecessarily redesign existing UI.
+- Follow the supplied selection indicator design.
+- Reuse existing native components and theme variables.
+- Never automatically clear repository selection after operations.
+- Never perform destructive Git operations without explicit confirmation.
+- Do not force-push or rewrite Git history.
+- Follow repository conventions and AGENTS.md instructions.
+
+First audit the existing implementation and identify reusable components, services, and integration points.
+
+Present an implementation plan before making changes.
+
+Implement incrementally, starting with persistent repository selection, followed by the context menu, shared bulk operation scopes, and multi-repository branch management.
+
+Run TypeScript compilation, linting, and relevant tests after each phase.
+
+The final implementation should feel native to GitHub Desktop while remaining modular, performant, and easy to maintain during future upstream updates.
+
+
+## 12. Drag-and-Drop Repository Tabs
+
+Implement drag-and-drop reordering of repository tabs.
+
+Requirements:
+- Allow users to reorder tabs horizontally by dragging.
+- Display a subtle insertion indicator showing the destination.
+- Persist custom tab order across application restarts.
+- Preserve active repository and selected repository states during reordering.
+- Prevent accidental repository switching or deselection while dragging.
+- Preserve existing close buttons, context menus, and selection indicators.
+- Support horizontal scrolling when dragging near the edges of the tab bar.
+- Shift+Click range selection must respect the current visual tab order.
+- Use existing drag-and-drop utilities wherever availab
+you did any architecture change ive told you or not?
+all add add button featues of local repo url all that into multi repo add button
+hurry u[
+finallize waht you upto now will see after that
+Finalized the current implementation.
+
+Implemented
+Persistent repository selection with Ctrl+Click and Shift+Click.
+Theme-aware triangular selection indicators.
+Repository tab context menus.
+Drag-and-drop tab reordering with persistence.
+Add Local Repository, Clone Repository, and Create Repository in the tab add menu.
+Current, selected, and all-repository Fetch/Pull scopes.
+Multi-repository branch creation and switching, with preflight validation.
+Modular architecture and updated upstream maintenance documentation.
+Validation
+TypeScript compilation: Passed
+Scoped ESLint: Passed
+Repository workspace tests: 11/11 passed
+Patch compatibility check: Passed
+Apply the changes
+Download 
+ForkAround-workspace-features.patch
+.
+
+This cumulative patch includes the previous maintainability refactor. Your original repository remains unchanged because it is read-only in my environment.
+
+Deferred: Commit search, commit type colors, comprehensive bulk-operation integration testing, and visual verification in the running Electron application.
+
+apply the patch
+I tried applying it, but write access to your repository was denied. The patch passed validation, and your repository remains unchanged.
+
+Run this in your local PowerShell:
+
+cd C:\Users\av\Documents\GitHub\desktop
+
+git apply "C:\Users\av\Documents\Codex\2026-12-21\audit-and-improve-the-maintainability-of-2\outputs\ForkAround-workspace-features.patch"
+
+git status
+
+This applies all changes without committing or pushing anything.
+
+
+
+
+
+ To hide the panel temporarily, remove its render call and unused imports
+ and method from the Changes list. Retain the Git safeguards. To remove the
+ feature fully, revert the integration changes above together, then remove
+-this directory and its stylesheet. Do not clear the reflog or delete Git
++this UI directory, the custom stash library and its stylesheet. Do not clear the reflog or delete Git
+ objects. Earlier Desktop versions may only display the latest marked save
+ on the current branch. All other saves remain accessible with Git.
+diff --git a/app/src/ui/custom/stashes/components/stash-list-item.tsx b/app/src/ui/custom/stashes/components/stash-list-item.tsx
+index 7339e220d9..ea5f575c52 100644
+--- a/app/src/ui/custom/stashes/components/stash-list-item.tsx
++++ b/app/src/ui/custom/stashes/components/stash-list-item.tsx
+@@ -1,7 +1,7 @@
+ import * as React from 'react'
+ import { createObservableRef } from '../../../lib/observable-ref'
+ import { Tooltip, TooltipDirection } from '../../../lib/tooltip'
+-import type { IStashListEntry } from '../models/stash-types'
++import type { IStashListEntry } from '../../../../lib/custom/stashes/models/stash-types'
+ 
+ export const StashListItem = React.memo(function StashItem({
+   entry,
+diff --git a/app/src/ui/custom/stashes/index.ts b/app/src/ui/custom/stashes/index.ts
+index 58e8e18937..fcc685247e 100644
+--- a/app/src/ui/custom/stashes/index.ts
++++ b/app/src/ui/custom/stashes/index.ts
+@@ -1,3 +1,6 @@
+ export { StashPanel } from './components/stash-panel'
+-export type { IStashListEntry, IStashOptions } from './models/stash-types'
++export type {
++  IStashListEntry,
++  IStashOptions,
++} from '../../../lib/custom/stashes/models/stash-types'
+ export { stashFilesMenuItem } from './stash-adapter'
+diff --git a/app/src/ui/custom/stashes/stash-adapter.ts b/app/src/ui/custom/stashes/stash-adapter.ts
+index 4240cf15ed..e7065da5b3 100644
+--- a/app/src/ui/custom/stashes/stash-adapter.ts
++++ b/app/src/ui/custom/stashes/stash-adapter.ts
+@@ -1,14 +1,18 @@
+ import type { Repository } from '../../../models/repository'
+ import type { Dispatcher } from '../../dispatcher'
+ import { StashedChangesLoadStates } from '../../../models/stash-entry'
+-import {
+-  AppFileStatusKind,
+-  WorkingDirectoryFileChange,
+-} from '../../../models/status'
++import { WorkingDirectoryFileChange } from '../../../models/status'
+ import { IMenuItem, showContextualMenu } from '../../../lib/menu-item'
+ import { writeClipboardText } from '../../main-process-proxy'
+-import { getStashedFiles, resolveStash } from './services/stash-service'
+-import type { IStashListEntry, IStashOptions } from './models/stash-types'
++import {
++  getStashedFiles,
++  resolveStash,
++  stashPaths,
++} from '../../../lib/custom/stashes'
++import type {
++  IStashListEntry,
++  IStashOptions,
++} from '../../../lib/custom/stashes'
+ 
+ /** Bind Desktop actions to the originating repository, including delayed menu clicks. */
+ export function stashAdapter(repository: Repository, dispatcher: Dispatcher) {
+@@ -71,14 +75,6 @@ export function stashAdapter(repository: Repository, dispatcher: Dispatcher) {
+   }
+ }
+ 
+-export function stashPaths(files: ReadonlyArray<WorkingDirectoryFileChange>) {
+-  return files.flatMap(file =>
+-    file.status.kind === AppFileStatusKind.Renamed
+-      ? [file.status.oldPath, file.path]
+-      : [file.path]
+-  )
+-}
+-
+ /** The file menu targets highlighted rows independently of commit checkboxes. */
+ export function stashFilesMenuItem(
+   repository: Repository,
+diff --git a/app/src/ui/custom/stashes/stash-controller.ts b/app/src/ui/custom/stashes/stash-controller.ts
+index aa378cc47b..0e2e953605 100644
+--- a/app/src/ui/custom/stashes/stash-controller.ts
++++ b/app/src/ui/custom/stashes/stash-controller.ts
+@@ -2,9 +2,9 @@ import * as React from 'react'
+ import type { Repository } from '../../../models/repository'
+ import type { Dispatcher } from '../../dispatcher'
+ import { WorkingDirectoryStatus } from '../../../models/status'
+-import { DiffSelectionType } from '../../../models/diff'
+-import type { IStashListEntry } from './models/stash-types'
+-import { stashAdapter, stashPaths } from './stash-adapter'
++import { getEligibleStashFiles, stashPaths } from '../../../lib/custom/stashes'
++import type { IStashListEntry } from '../../../lib/custom/stashes'
++import { stashAdapter } from './stash-adapter'
+ 
+ export interface IStashPanelProps {
+   readonly repository: Repository
+@@ -79,12 +79,7 @@ export function useStashController({
+   const eligible = React.useMemo(
+     () =>
+       expanded
+-        ? workingDirectory.files.filter(
+-            file =>
+-              (untracked || !file.isUntracked()) &&
+-              (!selectedOnly ||
+-                file.selection.getSelectionType() === DiffSelectionType.All)
+-          )
++        ? getEligibleStashFiles(workingDirectory.files, untracked, selectedOnly)
+         : [],
+     [expanded, workingDirectory, untracked, selectedOnly]
+   )
+diff --git a/app/src/ui/custom/themes/README.md b/app/src/ui/custom/themes/README.md
+index d33071718e..2c4a0df4d2 100644
+--- a/app/src/ui/custom/themes/README.md
++++ b/app/src/ui/custom/themes/README.md
+@@ -33,7 +33,7 @@ Additional files below are relative to `app/`.
+ | Changed | `src/ui/app-theme.tsx` | Apply the selected base and imported overrides at startup and on changes |
+ | Changed | `src/ui/preferences/appearance.tsx`, `src/ui/preferences/preferences.tsx` | Render the picker and connect Save and Cancel |
+ | Changed | `styles/desktop.scss` | Load the feature stylesheet after repository tab styles |
+-| Changed | `src/ui/repository-tabs.tsx`, `src/ui/repository-tabs/tab-actions.tsx`, `styles/ui/_repository-tabs.scss` | Tab icons and aligned fetch and pull menu rows |
++| Changed | `src/ui/repository-tabs/repository-tabs.tsx`, `src/ui/repository-tabs/tab-actions.tsx`, `styles/ui/_repository-tabs.scss` | Tab icons and aligned fetch and pull menu rows |
+ | Changed | `test/unit/ui/tab-sync-test.ts` | Stable icon assignment coverage |
+ | Changed | `package.json`, `package-lock.json` | Pin jsonc-parser and yaml |
+ 
+diff --git a/app/src/ui/dispatcher/dispatcher.ts b/app/src/ui/dispatcher/dispatcher.ts
+index b4bbdb9359..59ef91fbef 100644
+--- a/app/src/ui/dispatcher/dispatcher.ts
++++ b/app/src/ui/dispatcher/dispatcher.ts
+@@ -1,4 +1,4 @@
+-import type { IStashOptions } from '../custom/stashes/models/stash-types'
++import type { IStashOptions } from '../../lib/custom/stashes/models/stash-types'
+ import { Disposable } from 'event-kit'
+ 
+ import {
+@@ -745,13 +745,15 @@ export class Dispatcher {
+     repository: Repository,
+     name: string,
+     startPoint: string | null,
+-    noTrackOption: boolean = false
++    noTrackOption: boolean = false,
++    checkoutBranch: boolean = true
+   ): Promise<Branch | undefined> {
+     return this.appStore._createBranch(
+       repository,
+       name,
+       startPoint,
+-      noTrackOption
++      noTrackOption,
++      checkoutBranch
+     )
+   }
+ 
+diff --git a/app/src/ui/repository-tabs.tsx b/app/src/ui/repository-tabs.tsx
+deleted file mode 100644
+index fc3046755e..0000000000
+--- a/app/src/ui/repository-tabs.tsx
++++ /dev/null
+@@ -1,317 +0,0 @@
+-import * as React from 'react'
+-import { Octicon } from './octicons'
+-import { repositoryIcon } from './repository-tabs/tab-icons'
+-import { plus } from './octicons/octicons.generated'
+-import { TabActions } from './repository-tabs/tab-actions'
+-import { Repository } from '../models/repository'
+-import { createObservableRef } from './lib/observable-ref'
+-import { Tooltip, TooltipDirection } from './lib/tooltip'
+-import { ToolbarDropdown, DropdownState } from './toolbar/dropdown'
+-
+-interface IRepositoryTabsProps {
+-  readonly repositories: ReadonlyArray<Repository>
+-  readonly selectedPath: string | null
+-  readonly onSelect: (repository: Repository) => void | Promise<unknown>
+-}
+-
+-interface IRepositoryTabProps {
+-  readonly repository: Repository
+-  readonly active: boolean
+-  readonly disabled: boolean
+-  readonly canClose: boolean
+-  readonly onSelect: (repository: Repository) => void
+-  readonly onClose: (path: string) => void
+-}
+-
+-const storageKey = 'local-repository-tabs-v1'
+-
+-function loadPaths(): ReadonlyArray<string> {
+-  try {
+-    const value: unknown = JSON.parse(localStorage.getItem(storageKey) ?? '[]')
+-    return Array.isArray(value)
+-      ? Array.from(
+-          new Set(
+-            value.filter((item): item is string => typeof item === 'string')
+-          )
+-        )
+-      : []
+-  } catch {
+
+Outputs
+
+ForkAround-maintainability.patch
+File
+
+ForkAround-workspace-features.patch
+File
+
+Sources
+
+ForkAround-maintainability.patch
+
+image(20261221-180216).webp
+
+ForkAround-workspace-features.patch

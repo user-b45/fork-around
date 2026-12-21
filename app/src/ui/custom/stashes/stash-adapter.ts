@@ -1,14 +1,18 @@
 import type { Repository } from '../../../models/repository'
 import type { Dispatcher } from '../../dispatcher'
 import { StashedChangesLoadStates } from '../../../models/stash-entry'
-import {
-  AppFileStatusKind,
-  WorkingDirectoryFileChange,
-} from '../../../models/status'
+import { WorkingDirectoryFileChange } from '../../../models/status'
 import { IMenuItem, showContextualMenu } from '../../../lib/menu-item'
 import { writeClipboardText } from '../../main-process-proxy'
-import { getStashedFiles, resolveStash } from './services/stash-service'
-import type { IStashListEntry, IStashOptions } from './models/stash-types'
+import {
+  getStashedFiles,
+  resolveStash,
+  stashPaths,
+} from '../../../lib/custom/stashes'
+import type {
+  IStashListEntry,
+  IStashOptions,
+} from '../../../lib/custom/stashes'
 
 /** Bind Desktop actions to the originating repository, including delayed menu clicks. */
 export function stashAdapter(repository: Repository, dispatcher: Dispatcher) {
@@ -69,14 +73,6 @@ export function stashAdapter(repository: Repository, dispatcher: Dispatcher) {
       ])
     },
   }
-}
-
-export function stashPaths(files: ReadonlyArray<WorkingDirectoryFileChange>) {
-  return files.flatMap(file =>
-    file.status.kind === AppFileStatusKind.Renamed
-      ? [file.status.oldPath, file.path]
-      : [file.path]
-  )
 }
 
 /** The file menu targets highlighted rows independently of commit checkboxes. */

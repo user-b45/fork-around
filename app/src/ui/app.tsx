@@ -12,6 +12,7 @@ import {
 } from '../lib/app-state'
 import { Dispatcher } from './dispatcher'
 import { RepositoryTabs } from './repository-tabs'
+import { BulkBranchDialog } from './repository-tabs/bulk-branches/branch-dialog'
 import { AppStore, GitHubUserStore, IssuesStore } from '../lib/stores'
 import { assertNever } from '../lib/fatal-error'
 import { shell } from '../lib/app-shell'
@@ -1930,6 +1931,15 @@ export class App extends React.Component<IAppProps, IAppState> {
             isTopMost={isTopMost}
           />
         )
+      case PopupType.ForkAroundBulkBranches:
+        return (
+          <BulkBranchDialog
+            repositories={popup.repositories}
+            mode={popup.mode}
+            dispatcher={this.props.dispatcher}
+            onDismissed={onPopupDismissedFn}
+          />
+        )
       case PopupType.CreateBranch: {
         const state = this.props.repositoryStateManager.get(popup.repository)
         const branchesState = state.branchesState
@@ -3414,6 +3424,19 @@ export class App extends React.Component<IAppProps, IAppState> {
   }
 
   private renderApp() {
+    const selectedState = this.state.selectedState
+    const tip =
+      selectedState?.type === SelectionType.Repository
+        ? selectedState.state.branchesState.tip
+        : null
+    // Refresh selected-tab branch labels after native checkouts and popup dismissal.
+    const branchRefreshKey = JSON.stringify([
+      selectedState?.type === SelectionType.Repository
+        ? selectedState.repository.id
+        : null,
+      tip?.kind === TipState.Valid ? tip.branch.name : null,
+      this.state.currentPopup?.id,
+    ])
     return (
       <div
         id="desktop-app-contents"
@@ -3427,6 +3450,7 @@ export class App extends React.Component<IAppProps, IAppState> {
               : null
           }
           onSelect={this.onSelectRepositoryTab}
+          branchRefreshKey={branchRefreshKey}
         />
         {this.renderToolbar()}
         {this.renderBanner()}

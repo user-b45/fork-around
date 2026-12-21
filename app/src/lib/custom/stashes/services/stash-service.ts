@@ -1,6 +1,6 @@
-import { hasConflictedFiles } from '../../../../lib/status'
-import { getStatus } from '../../../../lib/git/status'
-import { git, GitError } from '../../../../lib/git/core'
+import { hasConflictedFiles } from '../../../status'
+import { getStatus } from '../../../git/status'
+import { git, GitError } from '../../../git/core'
 import { Repository } from '../../../../models/repository'
 import {
   IStashEntry,
@@ -9,8 +9,8 @@ import {
 } from '../../../../models/stash-entry'
 import { IStashListEntry, IStashOptions } from '../models/stash-types'
 import { CommittedFileChange } from '../../../../models/status'
-import { getChangedFiles } from '../../../../lib/git/log'
-import { createLogParser } from '../../../../lib/git/git-delimiter-parser'
+import { getChangedFiles } from '../../../git/log'
+import { createLogParser } from '../../../git/git-delimiter-parser'
 
 export const DesktopStashEntryMarker = '!!GitHub_Desktop'
 
@@ -93,32 +93,73 @@ export async function createManualStash(
       'This name contains a reserved GitHub Desktop stash marker.'
     )
   }
+  let stagedOnly = false
   if (paths) {
     // Git copies the entire index into a stash even with a pathspec.
     const { stdout } = await git(
-      ['diff', '--cached', '--no-renames', '--name-only', '-z', '--'],
+      ['diff', '--cached', '--no-renames', '--name-status', '-z', '--'],
       repository.path,
       'checkStashIndex'
     )
     const included = new Set(paths)
-    if (stdout.split('\0').some(path => path && !included.has(path))) {
+    const fields = stdout.split('\0').filter(Boolean)
+    const stagedPaths = new Set<string>()
+    let hasStagedDeletion = false
+    for (let i = 0; i < fields.length; i += 2) {
+      const [status, path] = fields.slice(i, i + 2)
+      if (!path || !included.has(path)) {
+        throw new Error(
+          'Unstage unchecked files before stashing selected files. Git includes staged files in the stash.'
+        )
+      }
+      stagedPaths.add(path)
+      hasStagedDeletion ||= status === 'D'
+    }
+
+    // Staged deletions (including a rename's old path) no longer exist in
+    // the index, so Git rejects an explicit pathspec for them. Saving just
+    // the index is safe only when every requested path is already staged
+    // and none has additional selected working-tree or untracked changes.
+    if (hasStagedDeletion && paths.every(path => stagedPaths.has(path))) {
+      const { stdout: unstaged } = await git(
+        ['diff', '--no-renames', '--name-only', '-z', '--'],
+        repository.path,
+        'checkStashWorkingTree'
+      )
+      const { stdout: untracked } = await git(
+        ['ls-files', '--others', '--exclude-standard', '-z', '--'],
+        repository.path,
+        'checkStashUntracked'
+      )
+      stagedOnly = ![...unstaged.split('\0'), ...untracked.split('\0')].some(
+        path => included.has(path)
+      )
+    }
+
+    if (hasStagedDeletion && !stagedOnly) {
       throw new Error(
-        'Unstage unchecked files before stashing selected files. Git includes staged files in the stash.'
+        'Stash fully staged renames or deletions separately from unstaged files, or stash all changes.'
       )
     }
   }
-  const args = ['--literal-pathspecs', 'stash', 'push']
+  const args = ['stash', 'push']
   if (message.trim()) {
     args.push('-m', message.trim())
   }
-  if (includeUntracked) {
+  if (stagedOnly) {
+    args.push('--staged')
+  } else if (includeUntracked) {
     args.push('--include-untracked')
   }
-  if (paths) {
+  if (paths && !stagedOnly) {
     args.push('--pathspec-from-file=-', '--pathspec-file-nul')
   }
   const result = await git(args, repository.path, 'createManualStash', {
-    stdin: paths?.join('\0'),
+    // A global --literal-pathspecs flag interferes with Git's internal
+    // untracked-file cleanup. Keep each user-selected path literal instead.
+    stdin: stagedOnly
+      ? undefined
+      : paths?.map(path => `:(literal)${path}`).join('\0'),
   })
   return result.stdout.trim() !== 'No local changes to save'
 }

@@ -9,6 +9,11 @@ import {
 } from '../toolbar/dropdown'
 import { Octicon } from '../octicons'
 import { download, sync } from '../octicons/octicons.generated'
+import { repositorySelection } from './selection/selection-store'
+import { useRepositorySelection } from './selection/use-selection'
+import { scopeRepositories } from './selection/selection-utils'
+import type { OperationScope } from './selection/selection-types'
+import { BranchActions } from './bulk-branches/branch-actions'
 import { TabDispatcher, SyncAction, syncTabs } from './tab-sync'
 
 export const TabActionsContext = React.createContext<TabDispatcher | null>(null)
@@ -16,6 +21,8 @@ export const TabActionsContext = React.createContext<TabDispatcher | null>(null)
 interface IProps {
   readonly repositories: ReadonlyArray<Repository>
   readonly switching: boolean
+  readonly activeId?: number
+  readonly branchRefreshKey?: string
 }
 
 const foldoutStyle: React.CSSProperties = {
@@ -27,8 +34,14 @@ const foldoutStyle: React.CSSProperties = {
   overflowY: 'auto',
 }
 
-export function TabActions({ repositories, switching }: IProps) {
+export function TabActions({
+  repositories,
+  switching,
+  activeId,
+  branchRefreshKey,
+}: IProps) {
   const dispatcher = React.useContext(TabActionsContext)
+  const selection = useRepositorySelection()
   const [dropdown, setDropdown] = React.useState<DropdownState>('closed')
   const [progress, setProgress] = React.useState('')
   const [results, setResults] = React.useState<
@@ -37,8 +50,17 @@ export function TabActions({ repositories, switching }: IProps) {
   const running = React.useRef(false)
   const disabled = switching || !!progress || repositories.length === 0
   const run = React.useCallback(
-    async (action: SyncAction) => {
+    async (action: SyncAction, scope: OperationScope = 'all') => {
       if (!dispatcher || disabled || running.current) {
+        return
+      }
+      const targets = scopeRepositories(
+        scope,
+        repositories,
+        activeId,
+        repositorySelection.snapshot()
+      )
+      if (targets.length === 0) {
         return
       }
       running.current = true
@@ -46,7 +68,7 @@ export function TabActions({ repositories, switching }: IProps) {
       setResults([])
       try {
         const reports = await syncTabs(
-          repositories,
+          targets,
           action,
           dispatcher,
           getStatus,
@@ -56,7 +78,7 @@ export function TabActions({ repositories, switching }: IProps) {
               (action === 'fetch' ? 'Fetching ' : 'Pulling ') +
                 index +
                 '/' +
-                repositories.length
+                targets.length
             )
           }
         )
@@ -66,13 +88,61 @@ export function TabActions({ repositories, switching }: IProps) {
         setProgress('')
       }
     },
-    [dispatcher, disabled, repositories]
+    [dispatcher, disabled, repositories, activeId]
   )
   const fetchAll = React.useCallback(() => void run('fetch'), [run])
   const pullAll = React.useCallback(() => void run('pull'), [run])
+  const fetchCurrent = React.useCallback(
+    () => void run('fetch', 'current'),
+    [run]
+  )
+  const pullCurrent = React.useCallback(
+    () => void run('pull', 'current'),
+    [run]
+  )
+  const fetchSelected = React.useCallback(
+    () => void run('fetch', 'selected'),
+    [run]
+  )
+  const pullSelected = React.useCallback(
+    () => void run('pull', 'selected'),
+    [run]
+  )
   const menu = React.useCallback(
     () => (
       <div className="repository-tabs__actions">
+        <button
+          type="button"
+          className="repository-tabs__menu-item"
+          onClick={fetchCurrent}
+          disabled={disabled || activeId === undefined}
+        >
+          Fetch current repository
+        </button>
+        <button
+          type="button"
+          className="repository-tabs__menu-item"
+          onClick={pullCurrent}
+          disabled={disabled || activeId === undefined}
+        >
+          Pull current repository
+        </button>
+        <button
+          type="button"
+          className="repository-tabs__menu-item"
+          onClick={fetchSelected}
+          disabled={disabled || selection.length === 0}
+        >
+          Fetch selected repositories ({selection.length})
+        </button>
+        <button
+          type="button"
+          className="repository-tabs__menu-item"
+          onClick={pullSelected}
+          disabled={disabled || selection.length === 0}
+        >
+          Pull selected repositories ({selection.length})
+        </button>
         <button
           type="button"
           className="repository-tabs__menu-item"
@@ -110,7 +180,18 @@ export function TabActions({ repositories, switching }: IProps) {
         )}
       </div>
     ),
-    [fetchAll, pullAll, disabled, results]
+    [
+      fetchAll,
+      pullAll,
+      fetchCurrent,
+      pullCurrent,
+      fetchSelected,
+      pullSelected,
+      disabled,
+      activeId,
+      selection.length,
+      results,
+    ]
   )
   if (!dispatcher) {
     return null
@@ -130,6 +211,12 @@ export function TabActions({ repositories, switching }: IProps) {
         foldoutStyle={foldoutStyle}
         disabled={disabled}
         onClick={fetchAll}
+      />
+      <BranchActions
+        repositories={repositories}
+        dispatcher={dispatcher}
+        disabled={disabled}
+        branchRefreshKey={branchRefreshKey}
       />
     </div>
   )

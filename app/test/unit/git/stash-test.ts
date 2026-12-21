@@ -185,7 +185,7 @@ describe('git/stash', () => {
       stash = await getStashes(repository)
       entries = stash.desktopEntries
       assert.equal(entries.length, 1)
-      assert.notEqual(entries[0].stashSha, stashToDelete)
+      assert.notEqual(entries[0].stashSha, stashToDelete.stashSha)
     })
 
     it('does not fail when attempting to delete when stash is empty', async t => {
@@ -259,7 +259,7 @@ describe('git/stash', () => {
     })
 
     describe('when there are (resolvable) conflicts', () => {
-      it('restores changes and drops stash', async t => {
+      it('restores changes and retains a conflicting stash', async t => {
         const repository = await setup(t)
 
         await generateTestStashEntry(repository, 'master', true)
@@ -283,7 +283,11 @@ describe('git/stash', () => {
         assert.equal(files.length, 1)
 
         const stashAfter = await getStashes(repository)
-        assert(!stashAfter.desktopEntries.includes(entryToApply))
+        assert(
+          stashAfter.desktopEntries.some(
+            entry => entry.stashSha === entryToApply.stashSha
+          )
+        )
       })
     })
 

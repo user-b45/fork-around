@@ -43,6 +43,7 @@ export enum PopupType {
   CreateRepository = 'CreateRepository',
   CloneRepository = 'CloneRepository',
   CreateBranch = 'CreateBranch',
+  ForkAroundBulkBranches = 'ForkAroundBulkBranches',
   SignIn = 'SignIn',
   About = 'About',
   InstallGit = 'InstallGit',
@@ -213,6 +214,11 @@ export type PopupDetail =
       repository: Repository
       initialName?: string
       targetCommit?: CommitOneLine
+    }
+  | {
+      type: PopupType.ForkAroundBulkBranches
+      repositories: ReadonlyArray<Repository>
+      mode: 'switch' | 'create'
     }
   | { type: PopupType.SignIn }
   | { type: PopupType.About }

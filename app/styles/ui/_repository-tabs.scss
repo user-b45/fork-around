@@ -30,6 +30,7 @@
   }
 
   &__tab {
+    position: relative;
     display: flex;
     align-items: stretch;
     flex: 0 1 auto;
@@ -46,6 +47,36 @@
       background: color-mix(in srgb, currentColor 8%, transparent);
       color: var(--toolbar-text-color);
       box-shadow: inset 0 -3px var(--repo-accent, var(--tab-bar-active-color));
+    }
+
+    &--selected::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 13px;
+      height: 13px;
+      clip-path: polygon(0 0, 100% 0, 100% 100%);
+      background: var(--repo-accent, var(--tab-bar-active-color));
+      pointer-events: none;
+    }
+
+    &--insert-before::before,
+    &--insert-after::before {
+      content: '';
+      position: absolute;
+      inset-block: 0;
+      width: 2px;
+      background: var(--repo-accent, var(--tab-bar-active-color));
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    &--insert-before::before {
+      left: 0;
+    }
+    &--insert-after::before {
+      right: 0;
     }
   }
 
@@ -269,5 +300,153 @@ body[data-repo-indicator='Outline'] .repository-tabs__tab.active {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+}
+
+
+.repository-tabs__menu-group {
+  padding: var(--spacing-half) 0;
+
+  & + & {
+    border-top: var(--base-border);
+  }
+}
+
+.repository-tabs__menu-heading,
+.bulk-branch-dialog__section-heading {
+  color: var(--text-secondary-color);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  padding: var(--spacing-half) var(--spacing);
+}
+
+.repository-tabs__menu-action {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing);
+  padding: var(--spacing) var(--spacing-double);
+
+  > .octicon {
+    flex: none;
+    color: var(--text-secondary-color);
+  }
+
+  > span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &:hover:not(:disabled) {
+    background-color: var(--list-item-hover-background-color);
+    color: var(--text-color);
+  }
+}
+
+.repository-tabs__branch > .toolbar-button:first-of-type {
+  width: auto;
+  flex: none;
+  max-width: 210px;
+
+  .title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.bulk-branch-dialog {
+  .dialog-content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing);
+  }
+
+  &__summary,
+  &__hint {
+    color: var(--text-secondary-color);
+    font-size: var(--font-size-sm);
+  }
+
+  &__branch-picker {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-half);
+
+    select {
+      width: 100%;
+      min-width: 0;
+      font: inherit;
+      color: var(--text-color);
+      background-color: var(--background-color);
+      border: var(--base-border);
+      padding: var(--spacing-half);
+      border-radius: var(--border-radius);
+
+      &:focus-visible {
+        outline: 2px solid var(--tab-bar-active-color);
+        outline-offset: -2px;
+      }
+
+      option {
+        padding: var(--spacing-half) var(--spacing);
+
+        &:checked {
+          background-color: var(--box-selected-background-color);
+          color: var(--box-selected-text-color);
+        }
+      }
+
+      optgroup {
+        color: var(--text-color);
+        font-weight: var(--font-weight-semibold);
+      }
+    }
+  }
+
+  &__repositories {
+    border: var(--base-border);
+    border-radius: var(--border-radius);
+  }
+
+  &__section-heading {
+    border-bottom: var(--base-border);
+  }
+
+  &__results {
+    margin: 0;
+    padding: 0;
+    max-height: 170px;
+    overflow-y: auto;
+    list-style: none;
+
+    li {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: var(--spacing-half);
+      padding: var(--spacing);
+
+      & + li {
+        border-top: var(--base-border);
+      }
+    }
+
+    strong,
+    & small,
+    .bulk-branch-dialog__current {
+      overflow-wrap: anywhere;
+    }
+
+    small {
+      grid-column: 1 / -1;
+      color: var(--text-secondary-color);
+    }
+  }
+
+  &__current {
+    text-align: right;
+    color: var(--text-secondary-color);
   }
 }

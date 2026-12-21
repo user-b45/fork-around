@@ -13,27 +13,37 @@ for Apply, Pop, Drop or Copy Stash Reference. The viewer has separate Apply, Pop
 - `index.ts` exposes `stashFilesMenuItem`, `StashPanel`, `IStashListEntry` and `IStashOptions`.
   The sidebar keys the panel by repository ID. The panel and list item use
   Desktop's controls, the original stack icon and theme variables.
-- `stash-controller.ts` owns transient form state, selection filtering, busy
+- `stash-controller.ts` owns transient form state, busy
   state and cancellation of stale previews. The repository store owns the
   list and selected diff. Switching repositories resets form state.
 - `stash-adapter.ts` binds the repository to the dispatcher, native menu,
   clipboard, error handler and existing file selection API.
+- The non-UI library is at `app/src/lib/custom/stashes/`. Its entry point
+  exports the models, selection helpers and Git service.
 - `models/stash-types.ts` extends Desktop's stash entry with a description
   and optional commit time. Git does not guarantee an originating branch.
-  Only known message formats supply a branch. Other messages appear intact.
+  Only known message formats supply a branch. Other messages remain intact.
+- `selection.ts` filters whole files and expands renamed paths.
 - `services/stash-service.ts` uses Desktop's Git wrapper, NUL-delimited log
-  parser, status reader and changed-file parser. Core Git code imports this
-  file directly to avoid loading React through the UI entry point. Keep this
-  service independent of renderer imports and the upstream stash facade.
+  parser, status reader and changed-file parser. Keep it independent of
+  the renderer, stores and upstream stash facade to avoid dependency cycles.
 
 ## Data integrity
 
 Git's stash reflog is the only persistent store. Manual saves use native
 `stash push`. The Desktop marker remains reserved for automatic saves.
-Selected saves pass literal paths via NUL-delimited stdin, including both
-sides of a rename. Git can include staged changes outside a pathspec, so
-the service rejects a selection with unrelated staged files. The user can
-unstage those files without discarding their working changes.
+Selected saves normally pass per-path literal pathspecs via NUL-delimited
+stdin. Do not use Git's global `--literal-pathspecs` flag: it can interfere
+with the internal untracked-file cleanup. Git can include staged changes
+outside a pathspec, so the service rejects unrelated staged files.
+
+A staged deletion (including the old name of a rename) does not exist in
+the index, and Git rejects a direct pathspec for that name. A fully staged
+selection with no additional selected working-tree or untracked changes
+uses `stash push --staged` after verifying the index and selected paths.
+A mixed selection containing such a staged deletion is refused before
+any mutation. Stash fully staged renames separately, or choose to stash
+all changes, rather than changing the index behind the user's back.
 
 Apply uses the commit hash. Pop applies first and drops only on success.
 Conflicts remain in the working directory for Desktop's normal resolution
@@ -73,6 +83,8 @@ two stores, checkout handling and the Changes sidebar.
 | `src/ui/local-changes-overwritten/local-changes-overwritten-dialog.tsx` | Allows stash-and-continue when earlier saves exist and keeps the retry guard. |
 | `styles/desktop.scss` | Imports `styles/ui/_custom-stashes.scss` for the panel only. |
 
+For the complete integration inventory, see [UPSTREAM_CHANGES.md](../../../../../UPSTREAM_CHANGES.md).
+
 ## After an upstream update
 
 1. Review the store selection types, refresh hooks, Git command classification
@@ -80,7 +92,9 @@ two stores, checkout handling and the Changes sidebar.
 2. Run `npm run check:app` and `npm run lint`. In a disposable repository,
    compare the sidebar with `git stash list` before and after switching tabs,
    changing branches and creating a stash externally.
-3. Preview a tracked and an untracked file. Check a selected save leaves
+3. Run the dedicated regressions:
+   `npm test -- app/test/unit/git/stash-test.ts app/test/unit/git/multi-stash-test.ts app/test/unit/stores/multi-stash-store-test.ts app/test/unit/ui/stash-panel-test.tsx`.
+4. Preview a tracked and an untracked file. Check a selected save leaves
    unchecked files alone. Verify Apply keeps the hash and a conflicting Pop
    retains it. Cancel a drop, then change indices before confirming a drop
    of a disposable save. Check both native and imported theme colors.
@@ -90,6 +104,6 @@ two stores, checkout handling and the Changes sidebar.
 To hide the panel temporarily, remove its render call and unused imports
 and method from the Changes list. Retain the Git safeguards. To remove the
 feature fully, revert the integration changes above together, then remove
-this directory and its stylesheet. Do not clear the reflog or delete Git
+this UI directory, the custom stash library and its stylesheet. Do not clear the reflog or delete Git
 objects. Earlier Desktop versions may only display the latest marked save
 on the current branch. All other saves remain accessible with Git.

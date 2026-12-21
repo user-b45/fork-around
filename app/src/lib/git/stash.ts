@@ -11,14 +11,14 @@ import {
   DesktopStashEntryMarker,
   getStashes,
   dropDesktopStashEntry,
-} from '../../ui/custom/stashes/services/stash-service'
+} from '../custom/stashes/services/stash-service'
 export { DesktopStashEntryMarker, getStashes, dropDesktopStashEntry }
 export {
   applyStashEntry,
   createManualStash,
   getStashedFiles,
   popStashEntry,
-} from '../../ui/custom/stashes/services/stash-service'
+} from '../custom/stashes/services/stash-service'
 
 /**
  * Moves a stash entry to a different branch by means of creating

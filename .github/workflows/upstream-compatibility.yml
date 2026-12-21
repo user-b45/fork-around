@@ -1,0 +1,103 @@
+name: ForkAround Upstream Compatibility
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 4 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  compatibility:
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out fork
+        uses: actions/checkout@v7
+        with:
+          ref: fork-around
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch upstream and simulate integration
+        shell: pwsh
+        run: |
+          git fetch --no-tags https://github.com/desktop/desktop.git refs/heads/development:refs/remotes/upstream/development
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $upstream = git rev-parse refs/remotes/upstream/development
+          $fork = git rev-parse HEAD
+          $base = git merge-base HEAD refs/remotes/upstream/development
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          @(
+            '## Upstream compatibility'
+            "- Fork: $fork"
+            "- Upstream: $upstream"
+            "- Merge base: $base"
+            '### Files changed on both sides'
+          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          $forkFiles = @(git diff --name-only $base HEAD)
+          $overlap = @(git diff --name-only $base refs/remotes/upstream/development |
+            Where-Object { $_ -cin $forkFiles })
+          if ($overlap.Count -eq 0) {
+            'None.' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          } else {
+            $overlap | ForEach-Object { "- $_" } |
+              Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          }
+
+          # Build a synthetic tree only. No merge commit or branch update.
+          $result = @(git merge-tree --write-tree HEAD refs/remotes/upstream/development)
+          $mergeExit = $LASTEXITCODE
+          $result | Write-Output
+          if ($mergeExit -ne 0) {
+            '### Merge simulation failed; resolve conflicts manually.' |
+              Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            $result | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            exit $mergeExit
+          }
+          $tree = $result[0]
+          if ($tree -notmatch '^[0-9a-f]{40}$') { throw 'Expected a merge tree SHA' }
+
+          # Validate the candidate only in this disposable runner checkout.
+          git read-tree --reset -u $tree
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git submodule update --init --recursive
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          DESKTOP_SKIP_SUBMODULE_UPDATE: '1'
+          DESKTOP_SKIP_PLAYWRIGHT_INSTALL: '1'
+
+      - name: TypeScript
+        run: npm run check:app
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Fork regression tests
+        run: >-
+          npm test -- app/test/unit/git/stash-test.ts
+          app/test/unit/git/multi-stash-test.ts
+          app/test/unit/git/repository-operation-test.ts
+          app/test/unit/stores/multi-stash-store-test.ts
+          app/test/unit/ui/stash-panel-test.tsx
+          app/test/unit/ui/stash-and-switch-branch-dialog-test.tsx
+          app/test/unit/ui/imported-themes-test.tsx
+          app/test/unit/ui/tab-actions-test.tsx
+          app/test/unit/ui/tab-settings-test.ts
+          app/test/unit/ui/tab-sync-test.ts

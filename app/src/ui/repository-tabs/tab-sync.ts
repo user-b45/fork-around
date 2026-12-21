@@ -1,3 +1,4 @@
+import { acquireTabOperation } from './operation-lock'
 import { FetchType } from '../../models/fetch'
 import type { Repository } from '../../models/repository'
 import type { IStatusResult } from '../../lib/git/status'
@@ -6,7 +7,17 @@ import type { Dispatcher } from '../dispatcher'
 export type TabDispatcher = Pick<
   Dispatcher,
   'fetch' | 'pull' | 'refreshRepository'
->
+> &
+  Partial<
+    Pick<
+      Dispatcher,
+      | 'showPopup'
+      | 'openInExternalEditor'
+      | 'openShell'
+      | 'checkoutBranch'
+      | 'createBranch'
+    >
+  >
 export type SyncAction = 'fetch' | 'pull'
 
 export function pullBlocker(status: IStatusResult | null): string | undefined {
@@ -54,6 +65,11 @@ export async function syncTabs(
     progress(index + 1)
     const record = (message: string) =>
       results.push({ path: repo.path, message })
+    const release = acquireTabOperation(repo.path)
+    if (!release) {
+      record('Repository busy')
+      continue
+    }
     try {
       if (repo.missing || !(await hasRemote(repo))) {
         record(repo.missing ? 'Unavailable' : 'No remote')
@@ -100,6 +116,8 @@ export async function syncTabs(
       )
     } catch {
       record('Failed — check repository')
+    } finally {
+      release()
     }
   }
   return results

@@ -1,4 +1,4 @@
-import type { IStashOptions } from '../../ui/custom/stashes/models/stash-types'
+import type { IStashOptions } from '../custom/stashes/models/stash-types'
 import { storePushAfterCommit } from './helpers/commit-push-storage'
 import { verifyRepositoryGitSpawnFence } from '../git/repository-operation'
 import { AssistedCommitCoordinator } from '../assisted-commit/coordinator'
