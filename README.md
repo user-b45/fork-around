@@ -6,10 +6,10 @@ GitHub Desktop, but slightly more unhinged.
 
 ## Features (allegedly)
 
-- **Repository tabs** — Certified multitasking brainrot.
-- **Custom themes** — Aura farming.
+- **Repository tabs** — brainrot.
+- **Custom themes** 
 - **VS Code theme imports** — Steal the drip.
-- **Better stash management** — Hoarding, but productive.
+- **Better stash management** 
 
 ## ⚠️ BRO, NOTHING WORKS
 
