@@ -374,6 +374,7 @@ import {
 } from '../git/stash'
 import {
   UncommittedChangesStrategy,
+  BranchCheckoutStrategy,
   defaultUncommittedChangesStrategy,
 } from '../../models/uncommitted-changes-strategy'
 import { IStashEntry, StashedChangesLoadStates } from '../../models/stash-entry'
@@ -5232,7 +5233,7 @@ export class AppStore extends TypedBaseStore<IAppState> {
   public async _checkoutBranch(
     repository: Repository,
     branch: Branch,
-    explicitStrategy?: UncommittedChangesStrategy
+    explicitStrategy?: BranchCheckoutStrategy
   ): Promise<Repository> {
     return this.withAssistedCommitMutationResources(repository, async () => {
       this.assistedCommits.state.assertAvailable(repository)
@@ -5245,7 +5246,7 @@ export class AppStore extends TypedBaseStore<IAppState> {
   private async checkoutBranchCore(
     repository: Repository,
     branch: Branch,
-    explicitStrategy?: UncommittedChangesStrategy
+    explicitStrategy?: BranchCheckoutStrategy
   ): Promise<Repository> {
     const repositoryState = this.repositoryStateCache.get(repository)
     const { changesState, branchesState } = repositoryState
@@ -5253,8 +5254,38 @@ export class AppStore extends TypedBaseStore<IAppState> {
     const { tip } = branchesState
     const hasChanges = changesState.workingDirectory.files.length > 0
 
+    const bulk =
+      explicitStrategy === 'require-clean-working-tree' ||
+      typeof explicitStrategy === 'object'
+
+    if (bulk) {
+      const status = await getStatus(repository)
+      if (
+        !status?.exists ||
+        !status.currentTip ||
+        (typeof explicitStrategy === 'object'
+          ? status.currentBranch !== explicitStrategy.source ||
+            status.currentTip !== explicitStrategy.tip
+          : status.workingDirectory.files.length > 0) ||
+        status.mergeHeadFound ||
+        status.rebaseInternalState ||
+        status.isCherryPickingHeadFound ||
+        status.squashMsgFound ||
+        status.doConflictedFilesExist
+      ) {
+        throw new Error('The working tree changed. Refresh and try again.')
+      }
+      if (status.currentBranch === branch.name) {
+        return repository
+      }
+    }
+
     // No point in checking out the currently checked out branch.
-    if (tip.kind === TipState.Valid && tip.branch.name === branch.name) {
+    if (
+      !bulk &&
+      tip.kind === TipState.Valid &&
+      tip.branch.name === branch.name
+    ) {
       return repository
     }
 
@@ -5268,6 +5299,10 @@ export class AppStore extends TypedBaseStore<IAppState> {
       .worktrees.find(wt => wt.branch === branch.ref)
 
     if (wt) {
+      if (bulk) {
+        throw new Error('The branch is checked out in another worktree.')
+      }
+
       if (wt.isPrunable) {
         this._requestDeleteWorktree(repository, wt.path, {
           branch,
@@ -5283,7 +5318,7 @@ export class AppStore extends TypedBaseStore<IAppState> {
 
     // Always move changes to new branch if we're on a detached head, unborn
     // branch, or a protected branch.
-    if (tip.kind !== TipState.Valid || currentBranchProtected) {
+    if (!bulk && (tip.kind !== TipState.Valid || currentBranchProtected)) {
       strategy = UncommittedChangesStrategy.MoveToNewBranch
     }
 
@@ -5295,34 +5330,103 @@ export class AppStore extends TypedBaseStore<IAppState> {
       }
     }
 
-    return this.withRefreshedGitHubRepository(repository, repository => {
+    const checkout = (repository: Repository) => {
       // We always want to end with refreshing the repository regardless of
       // whether the checkout succeeded or not in order to present the most
       // up-to-date information to the user.
+      let failure: { readonly error: unknown } | undefined
       return this.checkoutImplementation(repository, branch, strategy)
         .then(() => this.onSuccessfulCheckout(repository, branch))
         .catch(async e => {
-          this.emitError(new CheckoutError(e, repository, branch))
+          if (bulk) {
+            failure = { error: e }
+          } else {
+            this.emitError(new CheckoutError(e, repository, branch))
+          }
         })
         .then(() => this.refreshAfterCheckout(repository, branch.name))
+        .then(refreshed => {
+          if (failure) {
+            throw failure.error
+          }
+          return refreshed
+        })
         .finally(() => this.updateCheckoutProgress(repository, null))
-    })
+    }
+    return bulk
+      ? checkout(repository)
+      : this.withRefreshedGitHubRepository(repository, checkout)
   }
 
   /** Invoke the best checkout implementation for the selected strategy */
   private checkoutImplementation(
     repository: Repository,
     branch: Branch,
-    strategy: UncommittedChangesStrategy
+    strategy: BranchCheckoutStrategy
   ) {
     const { currentRemote } = this.gitStoreCache.get(repository)
 
+    if (typeof strategy === 'object') {
+      return this.checkoutWithBulkChanges(
+        repository,
+        branch,
+        currentRemote,
+        strategy
+      )
+    }
     if (strategy === UncommittedChangesStrategy.StashOnCurrentBranch) {
       return this.checkoutAndLeaveChanges(repository, branch, currentRemote)
     } else if (strategy === UncommittedChangesStrategy.MoveToNewBranch) {
       return this.checkoutAndBringChanges(repository, branch, currentRemote)
     } else {
       return this.checkoutIgnoringChanges(repository, branch, currentRemote)
+    }
+  }
+
+  private async checkoutWithBulkChanges(
+    repository: Repository,
+    branch: Branch,
+    remote: IRemote | null,
+    strategy: Extract<BranchCheckoutStrategy, object>
+  ) {
+    const source = strategy.source
+    const before = await getLastDesktopStashEntryForBranch(repository, source)
+    const timer = startTimer('Stash bulk switch edits', repository)
+    const created = await createDesktopStashEntry(
+      repository,
+      source,
+      [],
+      true
+    ).finally(timer.done)
+    const stash = await getLastDesktopStashEntryForBranch(repository, source)
+    if (!created || !stash || stash.stashSha === before?.stashSha) {
+      throw new Error('Could not verify saved changes. Check the stash list.')
+    }
+    const clean = await getStatus(repository)
+    if (
+      !clean ||
+      clean.currentBranch !== source ||
+      clean.currentTip !== strategy.tip ||
+      clean.workingDirectory.files.length
+    ) {
+      throw new Error('Working tree changed. Saved edits are in Stashes.')
+    }
+    await this.checkoutIgnoringChanges(repository, branch, remote)
+    if (strategy.changes === 'bring') {
+      const restore = startTimer('Restore bulk switch edits', repository)
+      try {
+        if (!(await applyStashEntry(repository, stash.stashSha, true))) {
+          throw new Error('Resolve conflicts before continuing.')
+        }
+      } catch (error) {
+        throw new Error(
+          'Switched, but could not restore all changes. Stash retained. ' +
+            String(error)
+        )
+      } finally {
+        restore.done()
+      }
+      await dropDesktopStashEntry(repository, stash.stashSha)
     }
   }
 
@@ -5350,7 +5454,12 @@ export class AppStore extends TypedBaseStore<IAppState> {
     const { tip } = repositoryState.branchesState
 
     if (tip.kind === TipState.Valid && workingDirectory.files.length > 0) {
-      await this.createStashEntry(repository, tip.branch)
+      const timer = startTimer('Stash before checkout', repository)
+      try {
+        await this.createStashEntry(repository, tip.branch)
+      } finally {
+        timer.done()
+      }
       this.statsStore.increment('stashCreatedOnCurrentBranchCount')
     }
 
@@ -5392,7 +5501,12 @@ export class AppStore extends TypedBaseStore<IAppState> {
       }
 
       await this.checkoutIgnoringChanges(repository, branch, currentRemote)
-      await popStashEntry(repository, stash.stashSha)
+      const timer = startTimer('Reapply stash after checkout', repository)
+      try {
+        await popStashEntry(repository, stash.stashSha)
+      } finally {
+        timer.done()
+      }
 
       this.statsStore.increment('changesTakenToNewBranchCount')
     }
@@ -5436,8 +5550,13 @@ export class AppStore extends TypedBaseStore<IAppState> {
       target: commitish,
     })
 
-    await this._refreshRepository(repository)
-    return repository
+    const timer = startTimer('Refresh after checkout', repository)
+    try {
+      await this._refreshRepository(repository)
+      return repository
+    } finally {
+      timer.done()
+    }
   }
 
   /**

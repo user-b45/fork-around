@@ -4,7 +4,9 @@ import { acquireTabOperation } from '../operation-lock'
 import { FetchType } from '../../../models/fetch'
 import { showItemInFolder, writeClipboardText } from '../../main-process-proxy'
 import { repositorySelection } from '../selection/selection-store'
+import { contextMenuTargets } from '../selection/selection-utils'
 import type { TabDispatcher } from '../tab-sync'
+import { notifyBranchStateChanged } from '../bulk-branches/branch-events'
 
 export function showRepositoryTabMenu(
   repository: Repository,
@@ -12,11 +14,21 @@ export function showRepositoryTabMenu(
   dispatcher: TabDispatcher | null,
   close: (path: string) => void,
   closeMany: (paths: ReadonlyArray<string>) => void,
-  changeBranch: () => void
+  changeBranch: (targets: ReadonlyArray<Repository>) => void
 ) {
   const ids = repositories.map(repo => repo.id)
   const index = ids.indexOf(repository.id)
-  const selected = repositorySelection.snapshot().includes(repository.id)
+  const selectedIds = repositorySelection.snapshot()
+  const selected = selectedIds.includes(repository.id)
+  const changeBranchTargets = contextMenuTargets(
+    repository,
+    repositories,
+    selectedIds
+  )
+  const changeBranchLabel =
+    changeBranchTargets.length > 1
+      ? `Change Branch (${changeBranchTargets.length} selected)`
+      : 'Change Branch'
   const enabled = !repository.missing && dispatcher !== null
   const perform = async (action: () => Promise<void>) => {
     const release = acquireTabOperation(repository.path)
@@ -27,6 +39,7 @@ export function showRepositoryTabMenu(
       await action()
     } finally {
       release()
+      notifyBranchStateChanged()
     }
   }
   showContextualMenu([
@@ -68,7 +81,11 @@ export function showRepositoryTabMenu(
         }
       },
     },
-    { label: 'Change Branch', enabled, action: changeBranch },
+    {
+      label: changeBranchLabel,
+      enabled,
+      action: () => changeBranch(changeBranchTargets),
+    },
     {
       label: 'Open in File Explorer',
       enabled,

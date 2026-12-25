@@ -304,6 +304,7 @@ export class ToolbarDropdown extends React.Component<
         ariaExpanded={this.isOpen}
         ariaHaspopup={true}
         ariaLabel={this.props.ariaLabel}
+        disabled={this.props.disabled}
       >
         {dropdownIcon}
       </ToolbarButton>
@@ -315,6 +316,9 @@ export class ToolbarDropdown extends React.Component<
   private onToggleDropdownClick = (
     event: React.MouseEvent<HTMLButtonElement>
   ) => {
+    if (this.props.disabled) {
+      return
+    }
     const newState: DropdownState =
       this.props.dropdownState === 'open' ? 'closed' : 'open'
 
@@ -332,6 +336,9 @@ export class ToolbarDropdown extends React.Component<
   }
 
   private onMainButtonClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    if (this.props.disabled) {
+      return
+    }
     if (this.props.dropdownStyle === ToolbarDropdownStyle.MultiOption) {
       this.props.onClick?.(event)
       return

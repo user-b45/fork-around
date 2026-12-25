@@ -232,6 +232,30 @@ describe('Theme library', () => {
 })
 
 describe('Desktop color adaptation', () => {
+  it('corrects dim Base16 syntax without changing diff backgrounds or readable colors', () => {
+    const source = {
+      'background-color': '#000000',
+      'text-color': '#cccccc',
+      'diff-add-background-color': '#0e2912',
+      'diff-delete-background-color': '#361210',
+      'syntax-comment-color': '#515151',
+      'syntax-keyword-color': '#824c85',
+      'syntax-string-color': '#ffcc99',
+    }
+    const result = desktopColors(source, 'base16')
+    for (const key of [
+      'background-color',
+      'diff-add-background-color',
+      'diff-delete-background-color',
+    ] as const) {
+      assert.equal(result[key], source[key])
+      for (const token of ['syntax-comment-color', 'syntax-keyword-color']) {
+        assert.ok(contrast(result[key], result[token]) >= 4.5)
+      }
+    }
+    assert.equal(result['syntax-string-color'], source['syntax-string-color'])
+  })
+
   it('keeps translucent line numbers, file paths and syntax readable on light and dark surfaces', () => {
     for (const [background, foreground] of [
       ['#1a1b26', '#a9b1d6'],

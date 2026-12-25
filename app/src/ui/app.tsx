@@ -1935,6 +1935,11 @@ export class App extends React.Component<IAppProps, IAppState> {
         return (
           <BulkBranchDialog
             repositories={popup.repositories}
+            activeRepositoryId={
+              this.state.selectedState?.type === SelectionType.Repository
+                ? this.state.selectedState.repository.id
+                : undefined
+            }
             mode={popup.mode}
             dispatcher={this.props.dispatcher}
             onDismissed={onPopupDismissedFn}

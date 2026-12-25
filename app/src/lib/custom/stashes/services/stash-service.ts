@@ -200,13 +200,17 @@ export async function dropDesktopStashEntry(
   return false
 }
 
-export async function applyStashEntry(repository: Repository, sha: string) {
+export async function applyStashEntry(
+  repository: Repository,
+  sha: string,
+  restoreIndex = false
+) {
   if (!(await resolveStash(repository, sha))) {
     throw new Error('This stash no longer exists.')
   }
   try {
     await git(
-      ['stash', 'apply', '--quiet', sha],
+      ['stash', 'apply', '--quiet', ...(restoreIndex ? ['--index'] : []), sha],
       repository.path,
       'applyStashEntry'
     )

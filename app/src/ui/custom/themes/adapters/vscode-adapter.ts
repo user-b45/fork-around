@@ -162,6 +162,8 @@ export const allowedProperties = new Set([
   'diff-gutter-color',
   'diff-selected-border-color',
   'diff-selected-gutter-color',
+  'diff-add-marker-color',
+  'diff-delete-marker-color',
   'diff-add-border-color',
   'diff-delete-border-color',
   'diff-hunk-background-color',

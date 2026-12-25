@@ -91,7 +91,7 @@ body.has-imported-theme {
         --diff-hover-border-color: var(--diff-#{$kind}-hover-border-color);
 
         .prefix {
-          color: var(--color-#{$status});
+          color: var(--diff-#{$kind}-marker-color, var(--color-#{$status}));
           font-weight: var(--font-weight-semibold);
         }
       }

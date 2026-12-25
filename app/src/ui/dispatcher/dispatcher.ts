@@ -116,7 +116,10 @@ import {
   StatusCallBack,
 } from '../../lib/stores/commit-status-store'
 import { MergeTreeResult } from '../../models/merge'
-import { UncommittedChangesStrategy } from '../../models/uncommitted-changes-strategy'
+import {
+  BranchCheckoutStrategy,
+  UncommittedChangesStrategy,
+} from '../../models/uncommitted-changes-strategy'
 import { IStashEntry } from '../../models/stash-entry'
 import { WorkflowPreferences } from '../../models/workflow-preferences'
 import { resolveWithin } from '../../lib/path'
@@ -811,7 +814,7 @@ export class Dispatcher {
   public checkoutBranch(
     repository: Repository,
     branch: Branch,
-    strategy?: UncommittedChangesStrategy
+    strategy?: BranchCheckoutStrategy
   ): Promise<Repository> {
     return this.appStore._checkoutBranch(repository, branch, strategy)
   }

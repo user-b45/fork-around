@@ -14,6 +14,7 @@ import { useRepositorySelection } from './selection/use-selection'
 import { scopeRepositories } from './selection/selection-utils'
 import type { OperationScope } from './selection/selection-types'
 import { BranchActions } from './bulk-branches/branch-actions'
+import { notifyBranchStateChanged } from './bulk-branches/branch-events'
 import { TabDispatcher, SyncAction, syncTabs } from './tab-sync'
 
 export const TabActionsContext = React.createContext<TabDispatcher | null>(null)
@@ -30,6 +31,7 @@ const foldoutStyle: React.CSSProperties = {
   right: 0,
   top: 0,
   width: 300,
+  maxWidth: '100%',
   maxHeight: '100%',
   overflowY: 'auto',
 }
@@ -42,6 +44,12 @@ export function TabActions({
 }: IProps) {
   const dispatcher = React.useContext(TabActionsContext)
   const selection = useRepositorySelection()
+  const selectedTargets = scopeRepositories(
+    'selected',
+    repositories,
+    activeId,
+    selection
+  )
   const [dropdown, setDropdown] = React.useState<DropdownState>('closed')
   const [progress, setProgress] = React.useState('')
   const [results, setResults] = React.useState<
@@ -86,6 +94,7 @@ export function TabActions({
       } finally {
         running.current = false
         setProgress('')
+        notifyBranchStateChanged()
       }
     },
     [dispatcher, disabled, repositories, activeId]
@@ -131,17 +140,17 @@ export function TabActions({
           type="button"
           className="repository-tabs__menu-item"
           onClick={fetchSelected}
-          disabled={disabled || selection.length === 0}
+          disabled={disabled || selectedTargets.length === 0}
         >
-          Fetch selected repositories ({selection.length})
+          Fetch selected repositories ({selectedTargets.length})
         </button>
         <button
           type="button"
           className="repository-tabs__menu-item"
           onClick={pullSelected}
-          disabled={disabled || selection.length === 0}
+          disabled={disabled || selectedTargets.length === 0}
         >
-          Pull selected repositories ({selection.length})
+          Pull selected repositories ({selectedTargets.length})
         </button>
         <button
           type="button"
@@ -189,7 +198,7 @@ export function TabActions({
       pullSelected,
       disabled,
       activeId,
-      selection.length,
+      selectedTargets.length,
       results,
     ]
   )

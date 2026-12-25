@@ -1,27 +1,81 @@
-import * as React from 'react'
+﻿import * as React from 'react'
 import type { Repository } from '../../../models/repository'
 import { PopupType } from '../../../models/popup'
-import { getSymbolicRef } from '../../../lib/git/refs'
-import {
-  ToolbarDropdown,
-  ToolbarDropdownStyle,
-  DropdownState,
-} from '../../toolbar/dropdown'
-import { gitBranch, plus, sync } from '../../octicons/octicons.generated'
-import { Octicon } from '../../octicons'
+import { getStatus } from '../../../lib/git/status'
+import { ToolbarButton } from '../../toolbar/button'
+import { gitBranch } from '../../octicons/octicons.generated'
 import { repositorySelection } from '../selection/selection-store'
 import { useRepositorySelection } from '../selection/use-selection'
 import { scopeRepositories } from '../selection/selection-utils'
 import type { TabDispatcher } from '../tab-sync'
-import { commonCheckedOutBranch } from './branch-preflight'
+import { mapBranchRepositories } from './branch-service'
+import {
+  getBranchStateRevision,
+  subscribeBranchState,
+} from './branch-events'
 
-const foldoutStyle: React.CSSProperties = {
-  position: 'absolute',
-  right: 0,
-  top: 0,
-  width: 280,
-  maxHeight: '100%',
-  overflowY: 'auto',
+type CheckedOutState =
+  | { readonly kind: 'branch'; readonly name: string }
+  | { readonly kind: 'detached' }
+  | { readonly kind: 'unborn' }
+  | { readonly kind: 'unavailable' }
+
+type LabelState =
+  | { readonly key: string; readonly loading: true }
+  | {
+      readonly key: string
+      readonly loading: false
+      readonly label: string
+    }
+
+async function readCheckedOutState(
+  repository: Repository
+): Promise<CheckedOutState> {
+  if (repository.missing) {
+    return { kind: 'unavailable' }
+  }
+  try {
+    const status = await getStatus(repository)
+    if (!status?.exists) {
+      return { kind: 'unavailable' }
+    }
+    if (!status.currentTip) {
+      return { kind: 'unborn' }
+    }
+    if (!status.currentBranch) {
+      return { kind: 'detached' }
+    }
+    return { kind: 'branch', name: status.currentBranch }
+  } catch {
+    return { kind: 'unavailable' }
+  }
+}
+
+function summarizeCheckedOutStates(
+  states: ReadonlyArray<CheckedOutState>
+): string {
+  const first = states[0]
+  if (!first) {
+    return 'Select repositories'
+  }
+  if (
+    first.kind === 'branch' &&
+    states.every(
+      state => state.kind === 'branch' && state.name === first.name
+    )
+  ) {
+    return first.name
+  }
+  if (states.every(state => state.kind === 'unavailable')) {
+    return 'Unavailable'
+  }
+  if (states.every(state => state.kind === 'detached')) {
+    return 'Detached HEAD'
+  }
+  if (states.every(state => state.kind === 'unborn')) {
+    return 'No commits yet'
+  }
+  return 'Mixed branches'
 }
 
 export function BranchActions({
@@ -47,12 +101,20 @@ export function BranchActions({
   )
   const targetsRef = React.useRef(targets)
   targetsRef.current = targets
-  const [label, setLabel] = React.useState<{
-    readonly key: string
-    readonly name: string | null
-  } | null>(null)
-  const [revision, setRevision] = React.useState(0)
-  const [dropdown, setDropdown] = React.useState<DropdownState>('closed')
+  const [label, setLabel] = React.useState<LabelState>({
+    key: '',
+    loading: true,
+  })
+  const [eventRevision, setEventRevision] = React.useState(
+    getBranchStateRevision
+  )
+  React.useEffect(
+    () =>
+      subscribeBranchState(() =>
+        setEventRevision(getBranchStateRevision())
+      ),
+    []
+  )
   const unavailable =
     disabled ||
     targets.length === 0 ||
@@ -63,34 +125,19 @@ export function BranchActions({
     let stale = false
     const snapshot = targetsRef.current
     if (snapshot.length === 0) {
-      setLabel(null)
+      setLabel({ key: targetKey, loading: false, label: 'Select repositories' })
       return
     }
+    setLabel({ key: targetKey, loading: true })
     const read = async () => {
-      const refs: Array<string | null> = []
-      for (const repository of snapshot) {
-        if (stale) {
-          return
-        }
-        try {
-          refs.push(
-            repository.missing ? null : await getSymbolicRef(repository, 'HEAD')
-          )
-        } catch {
-          refs.push(null)
-        }
-        // A mismatch is sufficient to determine the label; avoid more Git calls.
-        if (refs[0] === null || refs.some(ref => ref !== refs[0])) {
-          break
-        }
-      }
+      const states = await mapBranchRepositories(snapshot, repository =>
+        readCheckedOutState(repository)
+      )
       if (!stale) {
         setLabel({
           key: targetKey,
-          name:
-            refs.length === snapshot.length
-              ? commonCheckedOutBranch(refs)
-              : null,
+          loading: false,
+          label: summarizeCheckedOutStates(states),
         })
       }
     }
@@ -98,88 +145,49 @@ export function BranchActions({
     return () => {
       stale = true
     }
-  }, [targetKey, branchRefreshKey, revision])
-  const open = React.useCallback(
-    (mode: 'switch' | 'create') => {
-      const snapshot = scopeRepositories(
-        'selected',
-        repositories,
-        undefined,
-        repositorySelection.snapshot()
-      )
-      if (snapshot.length && !unavailable) {
-        setDropdown('closed')
-        void dispatcher.showPopup?.({
-          type: PopupType.ForkAroundBulkBranches,
-          repositories: snapshot,
-          mode,
-        })
-      }
-    },
-    [repositories, unavailable, dispatcher]
-  )
-  const switchBranch = React.useCallback(() => open('switch'), [open])
-  const createBranch = React.useCallback(() => open('create'), [open])
-  const refresh = React.useCallback(() => {
-    setRevision(value => value + 1)
-    open('switch')
-  }, [open])
-  const menu = React.useCallback(
-    () => (
-      <div className="repository-tabs__actions">
-        <button
-          type="button"
-          className="repository-tabs__menu-item repository-tabs__menu-action"
-          onClick={switchBranch}
-          disabled={unavailable}
-        >
-          <Octicon symbol={gitBranch} />
-          <span>Switch branch...</span>
-        </button>
-        <button
-          type="button"
-          className="repository-tabs__menu-item repository-tabs__menu-action"
-          onClick={createBranch}
-          disabled={unavailable}
-        >
-          <Octicon symbol={plus} />
-          <span>Create branch...</span>
-        </button>
-        <button
-          type="button"
-          className="repository-tabs__menu-item repository-tabs__menu-action"
-          onClick={refresh}
-          disabled={unavailable}
-        >
-          <Octicon symbol={sync} />
-          <span>Refresh branch lists</span>
-        </button>
-      </div>
-    ),
-    [switchBranch, createBranch, refresh, unavailable]
-  )
-  const title =
+  }, [targetKey, branchRefreshKey, eventRevision])
+  const switchBranch = React.useCallback(() => {
+    const snapshot = scopeRepositories(
+      'selected',
+      repositories,
+      undefined,
+      repositorySelection.snapshot()
+    )
+    if (snapshot.length && !unavailable) {
+      void dispatcher.showPopup?.({
+        type: PopupType.ForkAroundBulkBranches,
+        repositories: snapshot,
+        mode: 'switch',
+      })
+    }
+  }, [repositories, unavailable, dispatcher])
+  const baseTitle =
     targets.length === 0
       ? 'Select repositories'
-      : label?.key === targetKey
-      ? label.name ?? 'Mixed branches'
-      : 'Switch branches'
+      : label.key !== targetKey || label.loading
+      ? 'Loading...'
+      : label.label
+  const title =
+    targets.length > 1 ? `${baseTitle} (${targets.length})` : baseTitle
+  const selectionLabel =
+    targets.length === 0
+      ? 'Switch branches, no repositories selected'
+      : `Switch branches for ${targets.length} selected ${
+          targets.length === 1 ? 'repository' : 'repositories'
+        }`
   return (
-    <ToolbarDropdown
+    <ToolbarButton
       className="repository-tabs__branch"
       title={title}
       icon={gitBranch}
       tooltip={
         targets.length > 0
-          ? `Switch branches in ${targets.length} selected repositories`
+          ? `Switch branches in ${targets.length} selected ${
+              targets.length === 1 ? 'repository' : 'repositories'
+            }`
           : 'Select repositories with Ctrl+Click or Shift+Click'
       }
-      ariaLabel="Manage selected repository branches"
-      dropdownStyle={ToolbarDropdownStyle.MultiOption}
-      dropdownState={dropdown}
-      onDropdownStateChanged={setDropdown}
-      dropdownContentRenderer={menu}
-      foldoutStyle={foldoutStyle}
+      ariaLabel={selectionLabel}
       disabled={unavailable}
       onClick={switchBranch}
     />

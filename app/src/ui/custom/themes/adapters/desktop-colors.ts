@@ -89,7 +89,7 @@ export function importedColors(theme: ITheme): Colors {
 // Desktop paints the split gutter twice, unlike a VS Code selection overlay.
 export function desktopColors(
   source: Colors,
-  format?: ITheme['format']
+  _format?: ITheme['format']
 ): Colors {
   const bg = source['background-color']
   const fg = source['diff-text-color'] ?? source['text-color']
@@ -105,7 +105,6 @@ export function desktopColors(
     sidebar,
     source['custom-sidebar-fg'] ?? primary
   )
-  colors['text-secondary-color'] = readable(sidebar, secondary)
   // Desktop uses the same variables for labels and icons in several surfaces.
   const toolbar = mix(bg, source['toolbar-background-color'] ?? sidebar)
   const input = mix(sidebar, source['custom-input-bg'] ?? sidebar)
@@ -228,8 +227,20 @@ export function desktopColors(
     colors['diff-add-background-color'] ?? bg,
     colors['diff-delete-background-color'] ?? bg,
   ])
+  colors['diff-text-color'] = readable(codeBg, fg)
+  for (const [kind, token] of [
+    ['add', 'color-new'],
+    ['delete', 'color-deleted'],
+  ]) {
+    const marker = colors[token]
+    const surface = colors['diff-' + kind + '-background-color']
+    if (marker && surface && contrast(surface, marker) < 4.5) {
+      colors['diff-' + kind + '-marker-color'] = readable(surface, marker)
+    }
+  }
+  colors['text-secondary-color'] = readable(worst([bg, sidebar]), secondary)
   for (const name of Object.keys(source)) {
-    if (format !== 'base16' && name.startsWith('syntax-')) {
+    if (name.startsWith('syntax-')) {
       colors[name] = readable(codeBg, source[name])
     }
   }

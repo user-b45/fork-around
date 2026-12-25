@@ -183,7 +183,6 @@ export function RepositoryTabs({
   const switchingRef = React.useRef(false)
   const selectedIds = useRepositorySelection()
   const dispatcher = React.useContext(TabActionsContext)
-  const initialized = React.useRef(false)
   const listRef = React.useRef<HTMLDivElement>(null)
   const dragged = React.useRef<string | null>(null)
   const suppressClickUntil = React.useRef(0)
@@ -240,11 +239,11 @@ export function RepositoryTabs({
   const visualIds = visibleRepositories.map(repo => repo.id)
 
   React.useEffect(() => {
-    if (repositories.length > 0 || initialized.current) {
-      initialized.current = true
-      repositorySelection.retain(visualIds)
+    if (repositories.length === 0) {
+      return
     }
-  }, [repositories, paths, selectedPath])
+    repositorySelection.retain(visualIds)
+  }, [repositories, paths, selectedPath, visualIds])
 
   const open = React.useCallback(
     async (repository: Repository, closePath?: string) => {
@@ -418,10 +417,10 @@ export function RepositoryTabs({
           }
           void finish()
         },
-        () => {
+        targets => {
           void dispatcher?.showPopup?.({
             type: PopupType.ForkAroundBulkBranches,
-            repositories: Object.freeze([repository]),
+            repositories: targets,
             mode: 'switch',
           })
         }

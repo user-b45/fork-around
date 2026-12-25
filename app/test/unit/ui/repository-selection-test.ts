@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import { Repository } from '../../../src/models/repository'
 import { RepositorySelectionStore } from '../../../src/ui/repository-tabs/selection/selection-store'
 import {
+  contextMenuTargets,
   reorderTabs,
   scopeRepositories,
 } from '../../../src/ui/repository-tabs/selection/selection-utils'
@@ -76,5 +77,34 @@ describe('repository selection', () => {
     )
     store.range(1, [3, 1, 2])
     assert.deepEqual(store.snapshot(), [2, 3, 1])
+  })
+
+  it('resolves context-menu targets from selection without active-tab fallbacks', () => {
+    const repos = ['one', 'two', 'three'].map(
+      (path, i) => new Repository(path, i + 1, null, false)
+    )
+    const [one, two, three] = repos
+    const selected = contextMenuTargets(two, repos, [one.id, two.id])
+    assert.deepEqual(
+      selected.map(repo => repo.id),
+      [one.id, two.id]
+    )
+    assert(Object.isFrozen(selected))
+    assert.deepEqual(
+      contextMenuTargets(three, repos, [one.id, two.id]).map(repo => repo.id),
+      [three.id]
+    )
+    assert.deepEqual(
+      contextMenuTargets(one, repos, [99]).map(repo => repo.id),
+      [one.id]
+    )
+    assert.deepEqual(
+      contextMenuTargets(two, repos, [two.id, 99]).map(repo => repo.id),
+      [two.id]
+    )
+    assert.deepEqual(
+      contextMenuTargets(one, repos, []).map(repo => repo.id),
+      [one.id]
+    )
   })
 })

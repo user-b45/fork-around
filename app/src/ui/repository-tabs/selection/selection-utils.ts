@@ -19,6 +19,21 @@ export function scopeRepositories(
   )
 }
 
+/**
+ * Resolve context-menu targets without falling back to the active or all tabs.
+ * A selected clicked tab acts on the selection; otherwise only that tab does.
+ */
+export function contextMenuTargets(
+  clicked: Repository,
+  open: ReadonlyArray<Repository>,
+  selected: ReadonlyArray<RepositoryId>
+): ReadonlyArray<Repository> {
+  const targets = selected.includes(clicked.id)
+    ? open.filter(repository => selected.includes(repository.id))
+    : []
+  return Object.freeze(targets.length > 0 ? targets : [clicked])
+}
+
 /** Move an existing tab without altering its identity or selection. */
 export function reorderTabs(
   paths: ReadonlyArray<string>,
