@@ -53,6 +53,11 @@ export const StashListItem = React.memo(function StashItem({
         )}
         {date && (
           <span className="stash-time">
+            {date.toLocaleDateString('en-GB', {
+              day: '2-digit',
+              month: '2-digit',
+            })}
+            {' - '}
             {date.toLocaleTimeString(undefined, {
               hour: '2-digit',
               minute: '2-digit',

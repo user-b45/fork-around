@@ -603,6 +603,10 @@ body[data-repo-indicator='Outline'] .repository-tabs__tab.active {
 .bulk-branch-dialog--switch {
   --branch-list-height: clamp(64px, calc(50vh - 195px), 176px);
 
+  .dialog-content {
+    scrollbar-gutter: auto;
+  }
+
   .bulk-branch-dialog__summary {
     align-items: center;
   }
@@ -632,11 +636,16 @@ body[data-repo-indicator='Outline'] .repository-tabs__tab.active {
     }
   }
 
+  .bulk-branch-dialog__indicators {
+    display: flex;
+    gap: var(--spacing-half);
+  }
+
   .bulk-branch-dialog__option {
     width: 100%;
     min-width: 0;
     display: grid;
-    grid-template-columns: 16px minmax(0, 1fr) auto 16px;
+    grid-template-columns: minmax(0, 1fr) auto auto 16px;
     align-items: center;
     gap: var(--spacing);
     padding: 0 var(--spacing);
@@ -691,8 +700,12 @@ body[data-repo-indicator='Outline'] .repository-tabs__tab.active {
 
     li {
       height: auto;
-      padding: var(--spacing);
+      padding: var(--spacing-half) var(--spacing);
       row-gap: 0;
+
+      &:first-child {
+        border-top: none;
+      }
     }
   }
 
@@ -702,7 +715,16 @@ body[data-repo-indicator='Outline'] .repository-tabs__tab.active {
     align-items: center;
 
     > .octicon {
+      grid-row: 1 / 3;
       justify-self: center;
+    }
+
+    &:has(> small:last-child:empty) .bulk-branch-dialog__current {
+      grid-area: 1 / 3 / 3 / 4;
+    }
+
+    small:last-child:empty {
+      display: none;
     }
 
     small {

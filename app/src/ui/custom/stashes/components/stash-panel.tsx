@@ -52,7 +52,7 @@ export const StashPanel = React.memo(function StashPanel(
         <Octicon className="stack-icon" symbol={StashIcon} />
         <span className="text">Stashed Changes ({entries.length})</span>
         <Octicon
-          symbol={expanded ? octicons.chevronDown : octicons.chevronRight}
+          symbol={expanded ? octicons.chevronUp : octicons.chevronDown}
         />
       </button>
       {expanded && (

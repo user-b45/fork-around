@@ -596,12 +596,8 @@ export class RepositoryView extends React.Component<
             key={this.props.repository.id}
             appMenu={this.props.appMenu}
             repository={this.props.repository}
-            repositoryState={this.props.state}
             isExternalEditorAvailable={this.props.isExternalEditorAvailable}
             dispatcher={this.props.dispatcher}
-            pullRequestSuggestedNextAction={
-              this.props.pullRequestSuggestedNextAction
-            }
           />
         )
       }

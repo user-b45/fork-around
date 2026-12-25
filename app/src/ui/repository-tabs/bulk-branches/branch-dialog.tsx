@@ -10,19 +10,21 @@ import {
 import { List } from '../../lib/list/list'
 import { Button } from '../../lib/button'
 import { ToolbarButton } from '../../toolbar/button'
+import { repositoryIcon } from '../tab-icons'
 import type { TabDispatcher } from '../tab-sync'
 import {
   branchNameValidationError,
   groupBranchAvailability,
+  isOtherWorktree,
+  localBranchRef,
 } from './branch-preflight'
 import { TextBox } from '../../lib/text-box'
 import { FancyTextBox } from '../../lib/fancy-text-box'
 import { Checkbox, CheckboxValue } from '../../lib/checkbox'
 import { Octicon } from '../../octicons'
 import {
-  gitBranch,
-  plus,
-  repo,
+  cloud,
+  fileDirectorySymlink,
   check,
   alert,
   checkCircle,
@@ -539,6 +541,17 @@ export function BulkBranchDialog({
     [reports]
   )
 
+  const otherWorktreeRefs = React.useMemo(() => {
+    const refs = new Set<string>()
+    for (const row of rows) {
+      for (const tree of row.worktrees) {
+        if (tree.branch && isOtherWorktree(tree, row.repository.path)) {
+          refs.add(tree.branch)
+        }
+      }
+    }
+    return refs
+  }, [rows])
   const options = React.useMemo(() => {
     const all = [
       ...groups.commonLocal,
@@ -712,10 +725,20 @@ export function BulkBranchDialog({
                 const item = options[index]
                 return (
                   <div className="bulk-branch-dialog__option" title={item.name}>
-                    <Octicon symbol={item.count ? gitBranch : plus} />
                     <span>
                       {item.count ? item.name : 'Create branch: ' + item.name}
                     </span>
+                    <div className="bulk-branch-dialog__indicators">
+                      {item.type === BranchType.Remote && (
+                        <Octicon symbol={cloud} title="Remote branch" />
+                      )}
+                      {otherWorktreeRefs.has(localBranchRef(item.name)) && (
+                        <Octicon
+                          symbol={fileDirectorySymlink}
+                          title="Checked out in another worktree"
+                        />
+                      )}
+                    </div>
                     <small>{item.count + '/' + repositories.length}</small>
                     {selected === index && <Octicon symbol={check} />}
                   </div>
@@ -777,7 +800,7 @@ export function BulkBranchDialog({
                   : 'Loading...'
                 return (
                   <li key={repository.id} data-status={result?.status}>
-                    <Octicon symbol={repo} />
+                    <Octicon symbol={repositoryIcon(repository.id)} />
                     <span title={repository.name}>{repository.name}</span>
                     <span className="bulk-branch-dialog__current">
                       {action}

@@ -164,6 +164,10 @@ export function branchAvailability(
   )
 }
 
+export function isOtherWorktree(tree: WorktreeEntry, path: string) {
+  return normalizePath(tree.path) !== normalizePath(path)
+}
+
 export function checkoutBlocker(
   branch: Branch | undefined,
   branches: ReadonlyArray<Branch>,
@@ -175,11 +179,9 @@ export function checkoutBlocker(
   }
   const targetName = branchNameFor(branch)
   const targetRef = localBranchRef(targetName)
-  const currentPath = normalizePath(path)
   if (
     worktrees.some(
-      tree =>
-        normalizePath(tree.path) !== currentPath && tree.branch === targetRef
+      tree => tree.branch === targetRef && isOtherWorktree(tree, path)
     )
   ) {
     return 'Branch checked out in another worktree'
