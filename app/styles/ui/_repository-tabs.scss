@@ -640,6 +640,27 @@ body[data-repo-indicator='Outline'] .repository-tabs__tab.active {
     flex-direction: row-reverse;
   }
 
+  .bulk-branch-dialog__refresh {
+    height: var(--button-height);
+    --toolbar-button-color: var(--text-color);
+    // --toolbar-button-hover-color: var(--text-color);
+    --toolbar-button-hover-background-color: var(--list-item-hover-background-color);
+    --toolbar-button-focus-background-color: var(--list-item-hover-background-color);
+
+    > button {
+      padding-block: 0;
+      border-right: none;
+
+      .text {
+        margin-right: 0;
+      }
+    }
+  }
+
+  .bulk-branch-dialog__secondary-actions > .small-button {
+    width: 148px;
+  }
+
   ul.bulk-branch-dialog__results {
     padding: 0;
   }

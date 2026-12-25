@@ -9,6 +9,7 @@ import {
 } from '../../dialog'
 import { List } from '../../lib/list/list'
 import { Button } from '../../lib/button'
+import { ToolbarButton } from '../../toolbar/button'
 import type { TabDispatcher } from '../tab-sync'
 import {
   branchNameValidationError,
@@ -638,14 +639,14 @@ export function BulkBranchDialog({
               selected
             </span>
             <div className="bulk-branch-dialog__secondary-actions">
-              <Button
-                size="small"
+              <ToolbarButton
+                className="bulk-branch-dialog__refresh"
+                icon={sync}
+                title="Refresh"
                 onClick={reload}
                 disabled={running || loading}
                 tooltip="Refresh branches"
-              >
-                <Octicon symbol={sync} /> Refresh
-              </Button>
+              />
               <Button
                 size="small"
                 onClick={retry}
