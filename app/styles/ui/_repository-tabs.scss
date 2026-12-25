@@ -719,10 +719,12 @@ body[data-repo-indicator='Outline'] .repository-tabs__tab.active {
       justify-self: center;
     }
 
-    &:has(> small:last-child:empty) .bulk-branch-dialog__current {
+    &:has(> small:last-child:empty) .bulk-branch-dialog__current,
+    &:has(> .bulk-branch-dialog__current:empty) small:last-child {
       grid-area: 1 / 3 / 3 / 4;
     }
 
+    .bulk-branch-dialog__current:empty,
     small:last-child:empty {
       display: none;
     }
