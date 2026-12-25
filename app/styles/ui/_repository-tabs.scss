@@ -607,6 +607,19 @@ body[data-repo-indicator='Outline'] .repository-tabs__tab.active {
     align-items: center;
   }
 
+  .fancy-text-box-component .text-box-component {
+    margin-inline-start: var(--spacing-half);
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset-block: 25%;
+      inset-inline-start: 0;
+      border-inline-start: var(--base-border);
+      pointer-events: none;
+    }
+  }
+
   .bulk-branch-dialog__branch-list {
     display: block;
     border: var(--base-border);
@@ -643,13 +656,22 @@ body[data-repo-indicator='Outline'] .repository-tabs__tab.active {
   .bulk-branch-dialog__refresh {
     height: var(--button-height);
     --toolbar-button-color: var(--text-color);
-    // --toolbar-button-hover-color: var(--text-color);
-    --toolbar-button-hover-background-color: var(--list-item-hover-background-color);
+    --toolbar-button-hover-color: var(--toolbar-button-color);
+    --toolbar-button-hover-background-color: var(--toolbar-button-background-color);
     --toolbar-button-focus-background-color: var(--list-item-hover-background-color);
 
     > button {
-      padding-block: 0;
+      padding: 0;
       border-right: none;
+      font-size: var(--font-size-sm);
+
+      .icon {
+        margin-right: var(--spacing-half);
+      }
+
+      .title {
+        font-weight: normal;
+      }
 
       .text {
         margin-right: 0;
@@ -661,18 +683,35 @@ body[data-repo-indicator='Outline'] .repository-tabs__tab.active {
     width: 148px;
   }
 
-  ul.bulk-branch-dialog__results {
+  .bulk-branch-dialog__repositories .bulk-branch-dialog__results {
+    height: auto;
+    max-height: var(--branch-list-height);
+    scrollbar-gutter: auto;
     padding: 0;
+
+    li {
+      height: auto;
+      padding: var(--spacing);
+      row-gap: 0;
+    }
   }
 
   .bulk-branch-dialog__results li {
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-columns: 16px minmax(0, 3fr) minmax(0, 2fr);
+    column-gap: var(--spacing);
+    align-items: center;
+
+    > .octicon {
+      justify-self: center;
+    }
 
     small {
-      grid-column: auto;
+      grid-column: 2;
+      font-size: var(--font-size-sm);
     }
 
     small:last-child {
+      grid-column: 3;
       text-align: right;
     }
 

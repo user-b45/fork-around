@@ -605,6 +605,8 @@ export function BulkBranchDialog({
         },
       ])
     }
+    const alreadyOnBranch =
+      plans.length > 0 && plans.every(plan => plan.already)
     const summary = loading
       ? 'Validating repository availability...'
       : !name
@@ -619,7 +621,7 @@ export function BulkBranchDialog({
         ' missing ' +
         (missing === 1 ? 'branch' : 'branches') +
         ' from current commits and switch'
-      : plans.every(plan => plan.already)
+      : alreadyOnBranch
       ? 'Already on branch'
       : 'Switch existing branches'
     return (
@@ -645,7 +647,6 @@ export function BulkBranchDialog({
                 title="Refresh"
                 onClick={reload}
                 disabled={running || loading}
-                tooltip="Refresh branches"
               />
               <Button
                 size="small"
@@ -737,7 +738,7 @@ export function BulkBranchDialog({
             {summary}
           </div>
           <div className="bulk-branch-dialog__summary">
-            <strong>Repositories</strong>
+            <span>Repositories</span>
             <span>Planned changes</span>
           </div>
           <div className="bulk-branch-dialog__repositories">
@@ -771,13 +772,13 @@ export function BulkBranchDialog({
                     ? 'Uncommitted changes'
                     : '')
                 const path = row
-                  ? currentBranchLabel(row) + (name ? ' \u2192 ' + name : '')
+                  ? currentBranchLabel(row) +
+                    (name && !plan?.already ? ' \u2192 ' + name : '')
                   : 'Loading...'
                 return (
                   <li key={repository.id} data-status={result?.status}>
-                    <strong title={repository.name}>
-                      <Octicon symbol={repo} /> {repository.name}
-                    </strong>
+                    <Octicon symbol={repo} />
+                    <span title={repository.name}>{repository.name}</span>
                     <span className="bulk-branch-dialog__current">
                       {action}
                     </span>
@@ -799,10 +800,14 @@ export function BulkBranchDialog({
             {statusSummary ||
               (loading
                 ? 'Checking repositories...'
+                : name && alreadyOnBranch && !blocked
+                ? 'No switch needed'
                 : dirty
                 ? dirty + ' with uncommitted changes'
                 : name && !blocked
-                ? 'All repositories ready'
+                ? repositories.length === 1
+                  ? 'Repository ready'
+                  : 'All repositories ready'
                 : '')}
           </div>
           <div className="button-group">
