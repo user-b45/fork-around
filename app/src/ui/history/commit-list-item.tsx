@@ -29,6 +29,7 @@ import { TooltippedContent } from '../lib/tooltipped-content'
 import { formatDate } from '../../lib/format-date'
 
 interface ICommitProps {
+  readonly personal?: boolean
   readonly gitHubRepository: GitHubRepository | null
   readonly commit: Commit
   readonly selectedCommits: ReadonlyArray<Commit>
@@ -147,7 +148,7 @@ export class CommitListItem extends React.PureComponent<
         ]}
       >
         <div
-          className="commit"
+          className={classNames('commit', { personal: this.props.personal })}
           onMouseEnter={this.onMouseEnter}
           onMouseLeave={this.onMouseLeave}
           onMouseUp={this.onMouseUp}

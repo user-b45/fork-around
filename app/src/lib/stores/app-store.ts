@@ -2213,6 +2213,18 @@ export class AppStore extends TypedBaseStore<IAppState> {
   }
 
   /** This shouldn't be called directly. See `Dispatcher`. */
+  public _loadHistoryPage(
+    repository: Repository,
+    revision: string,
+    query: string,
+    offset: number,
+    stale: () => boolean
+  ) {
+    return this.gitStoreCache
+      .get(repository)
+      .loadHistoryPage(revision, query, offset, stale)
+  }
+
   public async _loadChangedFilesForCurrentSelection(
     repository: Repository
   ): Promise<void> {

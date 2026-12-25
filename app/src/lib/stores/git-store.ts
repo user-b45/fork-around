@@ -1,3 +1,4 @@
+import { readHistoryPage } from '../git/history-page'
 import type { IStashListEntry } from '../custom/stashes/models/stash-types'
 import * as Path from 'path'
 import {
@@ -305,6 +306,25 @@ export class GitStore extends BaseStore {
 
     this.storeCommits(commits)
     return commits.map(c => c.sha)
+  }
+
+  public async loadHistoryPage(
+    revision: string,
+    query: string,
+    offset: number,
+    stale: () => boolean
+  ) {
+    const page = await withRepositoryGitOperation(
+      this.repository.path,
+      'read',
+      () => readHistoryPage(this.repository, revision, query, offset, stale)
+    )
+    if (!stale()) {this.storeCommits(page.matches)}
+    return {
+      shas: page.matches.map(commit => commit.sha),
+      offset: page.offset,
+      more: page.more,
+    }
   }
 
   public async refreshTags() {

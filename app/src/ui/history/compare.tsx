@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { TooltippedContent } from '../lib/tooltipped-content'
 
 import { Commit, CommitOneLine, ICommitContext } from '../../models/commit'
 import {
@@ -8,6 +9,7 @@ import {
   ComparisonMode,
   IDisplayHistory,
 } from '../../lib/app-state'
+import { revRange } from '../../lib/git/rev-list'
 import { CommitList } from './commit-list'
 import { Repository } from '../../models/repository'
 import { Branch } from '../../models/branch'
@@ -18,6 +20,8 @@ import { TextBox } from '../lib/text-box'
 import { IBranchListItem } from '../branches/group-branches'
 import { TabBar } from '../tab-bar'
 import { CompareBranchListItem } from './compare-branch-list-item'
+import { Octicon } from '../octicons'
+import { Button } from '../lib/button'
 import { FancyTextBox } from '../lib/fancy-text-box'
 import * as octicons from '../octicons/octicons.generated'
 import { SelectionSource } from '../lib/filter-list'
@@ -36,6 +40,8 @@ import { Emoji } from '../../lib/emoji'
 import { formatNumber } from '../../lib/format-number'
 
 interface ICompareSidebarProps {
+  readonly authorEmail?: string
+  readonly allBranches: ReadonlyArray<Branch>
   readonly repository: Repository
   readonly isLocalRepository: boolean
   readonly compareState: ICompareState
@@ -66,6 +72,12 @@ interface ICompareSidebarProps {
   readonly preferAbsoluteDates: boolean
 }
 interface ICompareSidebarState {
+  readonly mode: 'search' | 'browse' | 'compare'
+  readonly query: string
+  readonly viewedRef: string | null
+  readonly results: ReadonlyArray<string>
+  readonly loading: boolean
+  readonly error: string | null
   /**
    * This branch should only be used when tracking interactions that the user is performing.
    *
@@ -90,14 +102,36 @@ export class CompareSidebar extends React.Component<
   private commitListRef = React.createRef<CommitList>()
   private loadingMoreCommitsPromise: Promise<void> | null = null
   private resultCount = 0
+  private generation = 0
+  private offset = 0
+  private more = false
+  private readonly searchScheduler = new ThrottledScheduler(250)
 
   public constructor(props: ICompareSidebarProps) {
     super(props)
 
-    this.state = { focusedBranch: null }
+    this.state = {
+      focusedBranch: null,
+      mode: props.compareState.showBranchList ? 'compare' : 'search',
+      query: '',
+      viewedRef: null,
+      results: [],
+      loading: false,
+      error: null,
+    }
   }
 
   public componentWillReceiveProps(nextProps: ICompareSidebarProps) {
+    if (
+      nextProps.compareState.showBranchList !==
+      this.props.compareState.showBranchList
+    ) {
+      if (!nextProps.compareState.showBranchList) {
+        this.setState({ mode: 'search' })
+      } else if (this.state.mode === 'search') {
+        this.setState({ mode: 'compare' }, () => this.textbox?.focus())
+      }
+    }
     const newFormState = nextProps.compareState.formState
     const oldFormState = this.props.compareState.formState
 
@@ -127,18 +161,127 @@ export class CompareSidebar extends React.Component<
     }
   }
 
-  public componentDidUpdate(prevProps: ICompareSidebarProps) {
-    const { showBranchList } = this.props.compareState
+  private revision(props: ICompareSidebarProps, state: ICompareSidebarState) {
+    if (state.viewedRef) {
+      return props.allBranches.find(branch => branch.ref === state.viewedRef)
+        ?.tip.sha
+    }
+    if (!state.query.trim()) {
+      return null
+    }
+    const current =
+      props.currentBranch?.tip.sha ?? props.compareState.tip ?? 'HEAD'
+    const form = props.compareState.formState
+    if (form.kind === HistoryTabMode.History) {
+      return current
+    }
+    const other = form.comparisonBranch.tip.sha
+    return form.comparisonMode === ComparisonMode.Ahead
+      ? revRange(other, current)
+      : revRange(current, other)
+  }
 
-    if (showBranchList === prevProps.compareState.showBranchList) {
+  public componentDidMount() {
+    document.addEventListener('find-text', this.findText, true)
+  }
+
+  private findText = (event: Event) => {
+    if (
+      document.querySelector('dialog[open]') ||
+      (event.target instanceof Element &&
+        event.target.closest('.side-by-side-diff'))
+    ) {
       return
     }
+    event.preventDefault()
+    event.stopPropagation()
+    this.closeSelector()
+  }
 
-    if (this.textbox !== null) {
-      if (showBranchList) {
-        this.textbox.focus()
-      } else if (!showBranchList) {
-        this.textbox.blur()
+  public componentDidUpdate(
+    prevProps: ICompareSidebarProps,
+    prevState: ICompareSidebarState
+  ) {
+    const revision = this.revision(this.props, this.state)
+    if (
+      prevState.query === this.state.query &&
+      prevState.viewedRef === this.state.viewedRef &&
+      revision === this.revision(prevProps, prevState)
+    ) {
+      return
+    }
+    this.generation++
+    this.searchScheduler.clear()
+    this.loadChangedFilesScheduler.clear()
+    this.more = false
+    this.offset = 0
+    this.setState({
+      results: [],
+      loading: !!revision,
+      error: revision === undefined ? 'Branch no longer available' : null,
+    })
+    if (!revision) {
+      this.selectFirst(
+        revision === null ? this.props.compareState.commitSHAs : []
+      )
+      return
+    }
+    this.selectFirst([])
+    if (this.state.query.trim()) {
+      this.searchScheduler.queue(this.loadPage)
+    } else {
+      void this.loadPage()
+    }
+  }
+
+  private selectFirst(shas: ReadonlyArray<string>) {
+    const { dispatcher, repository } = this.props
+    dispatcher.changeCommitSelection(repository, shas.slice(0, 1), true)
+    if (shas.length) {
+      void dispatcher.loadChangedFilesForCurrentSelection(repository)
+    }
+  }
+
+  private loadPage = async () => {
+    const revision = this.revision(this.props, this.state)
+    if (!revision) {
+      return
+    }
+    const generation = this.generation
+    const stale = () => generation !== this.generation
+    const offset = this.offset
+    this.more = false
+    this.setState({ loading: true })
+    try {
+      const page = await this.props.dispatcher.loadHistoryPage(
+        this.props.repository,
+        revision,
+        this.state.query,
+        offset,
+        stale
+      )
+      if (stale()) {
+        return
+      }
+      this.offset = page.offset
+      this.more = page.more
+      this.setState({
+        results: offset ? [...this.state.results, ...page.shas] : page.shas,
+        loading: false,
+      })
+      if (!offset) {
+        this.selectFirst(page.shas)
+      }
+    } catch (error) {
+      if (stale()) {
+        return
+      }
+      this.setState({
+        loading: false,
+        error: error instanceof Error ? error.message : String(error),
+      })
+      if (!offset) {
+        this.selectFirst([])
       }
     }
   }
@@ -152,6 +295,10 @@ export class CompareSidebar extends React.Component<
   }
 
   public componentWillUnmount() {
+    document.removeEventListener('find-text', this.findText, true)
+    this.generation++
+    this.searchScheduler.clear()
+    this.loadChangedFilesScheduler.clear()
     this.textbox = null
 
     // by hiding the branch list here when the component is torn down
@@ -162,30 +309,124 @@ export class CompareSidebar extends React.Component<
   }
 
   public render() {
-    const { branches, filterText, showBranchList } = this.props.compareState
-    const placeholderText = getPlaceholderText(this.props.compareState)
-
+    const { filterText, formState } = this.props.compareState
+    const { mode, query, viewedRef, error, loading } = this.state
+    const searching = mode === 'search'
+    const viewed = viewedRef
+      ? this.props.allBranches.find(branch => branch.ref === viewedRef)
+      : undefined
+    const scope = viewedRef
+      ? viewed?.name ?? viewedRef
+      : formState.kind === HistoryTabMode.Compare
+      ? (this.props.currentBranch?.name ?? 'HEAD') +
+        ' \u2194 ' +
+        formState.comparisonBranch.name
+      : null
+    const placeholder = searching
+      ? 'Search commits'
+      : mode === 'browse'
+      ? 'Browse branch history'
+      : 'Compare branches'
     return (
       <div id="compare-view" role="tabpanel" aria-labelledby="history-tab">
         <div className="compare-form">
           <FancyTextBox
-            ariaLabel="Branch filter"
-            symbol={octicons.gitBranch}
+            ariaLabel={placeholder}
+            symbol={
+              searching
+                ? octicons.search
+                : mode === 'browse'
+                ? octicons.gitBranch
+                : octicons.gitCompare
+            }
             displayClearButton={true}
-            placeholder={placeholderText}
-            onFocus={this.onTextBoxFocused}
-            value={filterText}
-            disabled={!branches.some(b => !b.isDesktopForkRemoteBranch)}
+            placeholder={placeholder}
+            value={searching ? query : filterText}
             onRef={this.onTextBoxRef}
-            onValueChanged={this.onBranchFilterTextChanged}
-            onKeyDown={this.onBranchFilterKeyDown}
-            onSearchCleared={this.handleEscape}
+            onValueChanged={
+              searching ? this.changeQuery : this.onBranchFilterTextChanged
+            }
+            onKeyDown={searching ? undefined : this.onBranchFilterKeyDown}
+            type={searching ? 'search' : 'text'}
           />
+          <div
+            className="history-modes"
+            role="group"
+            aria-label="History modes"
+          >
+            <Button
+              ariaLabel="Browse branch history"
+              tooltip="Browse branch history"
+              ariaPressed={mode === 'browse'}
+              onClick={this.browse}
+            >
+              <Octicon symbol={octicons.gitBranch} />
+            </Button>
+            <Button
+              ariaLabel="Compare branches"
+              tooltip="Compare branches"
+              ariaPressed={mode === 'compare'}
+              onClick={this.compare}
+            >
+              <Octicon symbol={octicons.gitCompare} />
+            </Button>
+          </div>
+          {scope && (
+            <div className="history-scope">
+              <TooltippedContent tooltip={scope}>{scope}</TooltippedContent>
+              <Button
+                ariaLabel="Reset history scope"
+                tooltip="Reset history scope"
+                onClick={this.resetScope}
+              >
+                <Octicon symbol={octicons.x} />
+              </Button>
+            </div>
+          )}
         </div>
-
-        {showBranchList ? this.renderFilterList() : this.renderCommits()}
+        {searching && (loading || error) && (
+          <div className="history-feedback" role="status">
+            <TooltippedContent tooltip={error ?? undefined}>
+              {error ?? 'Loading commits...'}
+            </TooltippedContent>
+          </div>
+        )}
+        {searching ? this.renderCommits() : this.renderFilterList()}
       </div>
     )
+  }
+
+  private changeQuery = (query: string) => this.setState({ query })
+  private browse = () => this.openSelector('browse')
+  private compare = () => this.openSelector('compare')
+  private openSelector(mode: 'browse' | 'compare') {
+    if (this.state.mode === mode) {
+      this.closeSelector()
+      return
+    }
+    this.setState({ mode, focusedBranch: null }, () => {
+      this.textbox?.focus()
+      this.props.dispatcher.updateCompareForm(this.props.repository, {
+        filterText: '',
+        showBranchList: true,
+      })
+    })
+  }
+
+  private closeSelector = () => {
+    this.setState({ mode: 'search', focusedBranch: null }, () =>
+      this.textbox?.focus()
+    )
+    this.props.dispatcher.updateCompareForm(this.props.repository, {
+      filterText: '',
+      showBranchList: false,
+    })
+  }
+
+  private resetScope = () => {
+    this.setState({ viewedRef: null })
+    this.closeSelector()
+    this.viewHistoryForBranch()
   }
 
   private onBranchesListRef = (branchList: BranchList | null) => {
@@ -196,7 +437,7 @@ export class CompareSidebar extends React.Component<
     const formState = this.props.compareState.formState
     return (
       <div className="compare-commit-list">
-        {formState.kind === HistoryTabMode.History
+        {this.state.viewedRef || formState.kind === HistoryTabMode.History
           ? this.renderCommitList()
           : this.renderTabBar(formState)}
       </div>
@@ -219,9 +460,21 @@ export class CompareSidebar extends React.Component<
 
   private renderCommitList() {
     const { formState, commitSHAs } = this.props.compareState
+    const { currentBranch } = this.props
+    const sourceRef =
+      this.state.viewedRef ??
+      (formState.kind === HistoryTabMode.Compare &&
+      formState.comparisonMode === ComparisonMode.Behind
+        ? formState.comparisonBranch.ref
+        : currentBranch?.ref)
 
+    const scoped = this.revision(this.props, this.state) !== null
+    const regular = !scoped && formState.kind === HistoryTabMode.History
     let emptyListMessage: string | JSX.Element
-    if (formState.kind === HistoryTabMode.History) {
+    if (scoped) {
+      emptyListMessage =
+        this.state.loading || this.state.error ? '' : 'No matching commits'
+    } else if (formState.kind === HistoryTabMode.History) {
       emptyListMessage = 'No history'
     } else {
       const currentlyComparedBranchName = formState.comparisonBranch.name
@@ -242,23 +495,30 @@ export class CompareSidebar extends React.Component<
 
     return (
       <CommitList
+        key={this.state.viewedRef ?? 'history'}
+        authorEmail={this.props.authorEmail}
+        cherryPickDestination={
+          sourceRef !== currentBranch?.ref ? currentBranch?.name : undefined
+        }
+        onCherryPickToCurrent={this.onCherryPickToCurrent}
         ref={this.commitListRef}
         gitHubRepository={this.props.repository.gitHubRepository}
         isLocalRepository={this.props.isLocalRepository}
         commitLookup={this.props.commitLookup}
-        commitSHAs={commitSHAs}
+        commitSHAs={scoped ? this.state.results : commitSHAs}
         selectedSHAs={this.props.selectedCommitShas}
         shasToHighlight={this.props.shasToHighlight}
         localCommitSHAs={this.props.localCommitSHAs}
-        canResetToCommits={formState.kind === HistoryTabMode.History}
-        canUndoCommits={formState.kind === HistoryTabMode.History}
-        canAmendCommits={formState.kind === HistoryTabMode.History}
+        canResetToCommits={regular}
+        canUndoCommits={regular}
+        canAmendCommits={regular}
         emoji={this.props.emoji}
-        reorderingEnabled={formState.kind === HistoryTabMode.History}
+        reorderingEnabled={regular}
         onViewCommitOnGitHub={this.props.onViewCommitOnGitHub}
         onUndoCommit={this.onUndoCommit}
         onResetToCommit={this.onResetToCommit}
         onRevertCommit={
+          !this.state.viewedRef &&
           ableToRevertCommit(this.props.compareState.formState)
             ? this.props.onRevertCommit
             : undefined
@@ -270,19 +530,23 @@ export class CompareSidebar extends React.Component<
         onCheckoutCommit={this.onCheckoutCommit}
         onCreateTag={this.onCreateTag}
         onDeleteTag={this.onDeleteTag}
-        onCherryPick={this.onCherryPick}
+        onCherryPick={this.props.currentBranch ? this.onCherryPick : undefined}
         onDropCommitInsertion={this.onDropCommitInsertion}
         onKeyboardReorder={this.onKeyboardReorder}
         onCancelKeyboardReorder={this.onCancelKeyboardReorder}
         onSquash={this.onSquash}
         emptyListMessage={emptyListMessage}
-        onCompareListScrolled={this.props.onCompareListScrolled}
-        compareListScrollTop={this.props.compareListScrollTop}
+        onCompareListScrolled={
+          scoped ? undefined : this.props.onCompareListScrolled
+        }
+        compareListScrollTop={
+          scoped ? undefined : this.props.compareListScrollTop
+        }
         tagsToPush={this.props.tagsToPush ?? []}
         onRenderCommitDragElement={this.onRenderCommitDragElement}
         onRemoveCommitDragElement={this.onRemoveCommitDragElement}
-        disableReordering={formState.kind === HistoryTabMode.Compare}
-        disableSquashing={formState.kind === HistoryTabMode.Compare}
+        disableReordering={!regular}
+        disableSquashing={!regular}
         isMultiCommitOperationInProgress={
           this.props.isMultiCommitOperationInProgress
         }
@@ -367,7 +631,9 @@ export class CompareSidebar extends React.Component<
         ref={this.onBranchesListRef}
         defaultBranch={defaultBranch}
         currentBranch={this.props.currentBranch}
-        allBranches={branches}
+        allBranches={
+          this.state.mode === 'browse' ? this.props.allBranches : branches
+        }
         recentBranches={recentBranches}
         filterText={filterText}
         textbox={this.textbox!}
@@ -442,7 +708,9 @@ export class CompareSidebar extends React.Component<
     return (
       <CompareBranchListItem
         branch={item.branch}
-        currentBranch={this.props.currentBranch}
+        currentBranch={
+          this.state.mode === 'browse' ? null : this.props.currentBranch
+        }
         matches={matches}
         repository={this.props.repository}
         aheadBehindStore={this.props.aheadBehindStore}
@@ -464,27 +732,13 @@ export class CompareSidebar extends React.Component<
         event.preventDefault()
         return
       }
-      const branch = this.state.focusedBranch
-
-      if (branch === null) {
-        this.viewHistoryForBranch()
-      } else {
-        this.props.dispatcher.executeCompare(this.props.repository, {
-          kind: HistoryTabMode.Compare,
-          comparisonMode: ComparisonMode.Behind,
-          branch,
-        })
-
-        this.props.dispatcher.updateCompareForm(this.props.repository, {
-          filterText: branch.name,
-        })
-      }
-
-      if (this.textbox) {
-        this.textbox.blur()
+      event.preventDefault()
+      if (this.state.focusedBranch) {
+        this.onBranchItemClicked(this.state.focusedBranch)
       }
     } else if (key === 'Escape') {
-      this.handleEscape()
+      event.preventDefault()
+      this.closeSelector()
     } else if (key === 'ArrowDown') {
       if (this.branchList !== null) {
         this.branchList.selectNextItem(true, 'down')
@@ -496,13 +750,6 @@ export class CompareSidebar extends React.Component<
     }
   }
 
-  private handleEscape = () => {
-    this.clearFilterState()
-    if (this.textbox) {
-      this.textbox.blur()
-    }
-  }
-
   private onCommitsSelected = (
     commits: ReadonlyArray<Commit>,
     isContiguous: boolean
@@ -510,7 +757,8 @@ export class CompareSidebar extends React.Component<
     this.props.dispatcher.changeCommitSelection(
       this.props.repository,
       commits.map(c => c.sha),
-      isContiguous
+      isContiguous &&
+        (this.revision(this.props, this.state) === null || commits.length === 1)
     )
 
     this.loadChangedFilesScheduler.queue(() => {
@@ -521,6 +769,15 @@ export class CompareSidebar extends React.Component<
   }
 
   private onScroll = (start: number, end: number) => {
+    if (this.revision(this.props, this.state) !== null) {
+      if (
+        this.more &&
+        this.state.results.length - end <= CloseToBottomThreshold
+      ) {
+        void this.loadPage()
+      }
+      return
+    }
     const compareState = this.props.compareState
     const formState = compareState.formState
 
@@ -561,32 +818,24 @@ export class CompareSidebar extends React.Component<
     })
   }
 
-  private clearFilterState = () => {
-    this.setState({
-      focusedBranch: null,
-    })
-
-    this.props.dispatcher.updateCompareForm(this.props.repository, {
-      filterText: '',
-    })
-
-    this.viewHistoryForBranch()
-  }
-
   private onBranchItemClicked = (branch: Branch) => {
+    const browsing = this.state.mode === 'browse'
+    this.closeSelector()
+    if (browsing) {
+      this.setState({
+        viewedRef:
+          branch.ref === this.props.currentBranch?.ref ? null : branch.ref,
+      })
+      if (this.props.compareState.formState.kind === HistoryTabMode.Compare) {
+        this.viewHistoryForBranch()
+      }
+      return
+    }
+    this.setState({ viewedRef: null })
     this.props.dispatcher.executeCompare(this.props.repository, {
       kind: HistoryTabMode.Compare,
       comparisonMode: ComparisonMode.Behind,
       branch,
-    })
-
-    this.setState({
-      focusedBranch: null,
-    })
-
-    this.props.dispatcher.updateCompareForm(this.props.repository, {
-      filterText: branch.name,
-      showBranchList: false,
     })
   }
 
@@ -596,12 +845,6 @@ export class CompareSidebar extends React.Component<
   ) => {
     this.setState({
       focusedBranch: branch,
-    })
-  }
-
-  private onTextBoxFocused = () => {
-    this.props.dispatcher.updateCompareForm(this.props.repository, {
-      showBranchList: true,
     })
   }
 
@@ -651,6 +894,22 @@ export class CompareSidebar extends React.Component<
 
   private onDeleteTag = (tagName: string) => {
     this.props.dispatcher.showDeleteTagDialog(this.props.repository, tagName)
+  }
+
+  private onCherryPickToCurrent = (commits: ReadonlyArray<CommitOneLine>) => {
+    const { currentBranch, dispatcher, repository } = this.props
+    if (currentBranch === null) {
+      return
+    }
+
+    // Aborting restores the original checkout, even when browsing another ref.
+    dispatcher.incrementMetric('cherryPickViaContextMenuCount')
+    void dispatcher.cherryPick(
+      repository,
+      currentBranch,
+      commits,
+      currentBranch
+    )
   }
 
   private onCherryPick = (commits: ReadonlyArray<CommitOneLine>) => {
@@ -730,20 +989,6 @@ export class CompareSidebar extends React.Component<
         return true
       },
     })
-  }
-}
-
-function getPlaceholderText(state: ICompareState) {
-  const { branches, formState } = state
-
-  if (!branches.some(b => !b.isDesktopForkRemoteBranch)) {
-    return __DARWIN__ ? 'No Branches to Compare' : 'No branches to compare'
-  } else if (formState.kind === HistoryTabMode.History) {
-    return __DARWIN__
-      ? 'Select Branch to Compare…'
-      : 'Select branch to compare…'
-  } else {
-    return undefined
   }
 }
 

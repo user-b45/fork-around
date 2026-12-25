@@ -329,6 +329,22 @@ export class Dispatcher {
     return this.appStore._loadNextCommitBatch(repository)
   }
 
+  public loadHistoryPage(
+    repository: Repository,
+    revision: string,
+    query: string,
+    offset: number,
+    stale: () => boolean
+  ) {
+    return this.appStore._loadHistoryPage(
+      repository,
+      revision,
+      query,
+      offset,
+      stale
+    )
+  }
+
   /** Load the changed files for the current history selection. */
   public loadChangedFilesForCurrentSelection(
     repository: Repository

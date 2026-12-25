@@ -1,3 +1,4 @@
+import { isAttributableEmailFor } from '../../lib/email'
 import * as React from 'react'
 import memoize from 'memoize-one'
 import { GitHubRepository } from '../../models/github-repository'
@@ -33,6 +34,11 @@ import * as octicons from '../octicons/octicons.generated'
 const RowHeight = 50
 
 interface ICommitListProps {
+  readonly authorEmail?: string
+  readonly cherryPickDestination?: string
+  readonly onCherryPickToCurrent?: (
+    commits: ReadonlyArray<CommitOneLine>
+  ) => void
   /** The GitHub repository associated with this commit (if found) */
   readonly gitHubRepository: GitHubRepository | null
 
@@ -285,6 +291,13 @@ export class CommitList extends React.Component<
       return null
     }
 
+    const email = commit.author.email.trim().toLowerCase()
+    const personal =
+      email.length > 0 &&
+      (email === this.props.authorEmail?.trim().toLowerCase() ||
+        this.props.accounts.some(account =>
+          isAttributableEmailFor(account, email)
+        ))
     const isLocal = this.isLocalCommit(commit.sha)
     const unpushedTags = this.getUnpushedTags(commit)
 
@@ -294,6 +307,7 @@ export class CommitList extends React.Component<
 
     return (
       <CommitListItem
+        personal={personal}
         key={commit.sha}
         gitHubRepository={this.props.gitHubRepository}
         showUnpushedIndicator={showUnpushedIndicator}
@@ -615,6 +629,8 @@ export class CommitList extends React.Component<
               : undefined
           }
           invalidationProps={{
+            authorEmail: this.props.authorEmail,
+            accounts: this.props.accounts,
             commits: this.props.commitSHAs,
             localCommitSHAs: this.props.localCommitSHAs,
             commitLookupHash: this.commitsHash(this.getVisibleCommits()),
@@ -843,11 +859,7 @@ export class CommitList extends React.Component<
     const darwinTagsLabel = commit.tags.length > 1 ? 'Copy Tags' : 'Copy Tag'
     const windowTagsLabel = commit.tags.length > 1 ? 'Copy tags' : 'Copy tag'
     items.push(
-      {
-        label: __DARWIN__ ? 'Cherry-pick Commit…' : 'Cherry-pick commit…',
-        action: () => this.props.onCherryPick?.(this.selectedCommits),
-        enabled: this.canCherryPick(),
-      },
+      ...this.getCherryPickMenuItems(1),
       { type: 'separator' },
       {
         label: 'Copy SHA',
@@ -865,6 +877,28 @@ export class CommitList extends React.Component<
       }
     )
 
+    return items
+  }
+
+  private getCherryPickMenuItems(count: number): IMenuItem[] {
+    const { cherryPickDestination, onCherryPickToCurrent } = this.props
+    const noun = __DARWIN__ ? 'Commit' : 'commit'
+    const selection = count === 1 ? noun : `${count} ${noun}s`
+    const enabled = this.canCherryPick()
+    const items: IMenuItem[] = [
+      {
+        label: `Cherry-pick ${selection}…`,
+        action: () => this.props.onCherryPick?.(this.selectedCommits),
+        enabled,
+      },
+    ]
+    if (cherryPickDestination && onCherryPickToCurrent) {
+      items.push({
+        label: `Cherry-pick ${selection} into ${cherryPickDestination}`,
+        action: () => onCherryPickToCurrent(this.selectedCommits),
+        enabled,
+      })
+    }
     return items
   }
 
@@ -935,13 +969,7 @@ export class CommitList extends React.Component<
     const count = this.props.selectedSHAs.length
 
     return [
-      {
-        label: __DARWIN__
-          ? `Cherry-pick ${count} Commits…`
-          : `Cherry-pick ${count} commits…`,
-        action: () => this.props.onCherryPick?.(this.selectedCommits),
-        enabled: this.canCherryPick(),
-      },
+      ...this.getCherryPickMenuItems(count),
       {
         label: __DARWIN__
           ? `Squash ${count} Commits…`

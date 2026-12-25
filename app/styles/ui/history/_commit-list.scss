@@ -215,3 +215,24 @@
     }
   }
 }
+
+#commit-list .commit {
+  position: relative;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 2px;
+    background-color: transparent;
+    pointer-events: none;
+  }
+
+  &.personal::before {
+    background-color: var(--tab-bar-active-color);
+  }
+}
+
+#commit-list .list-item.selected .commit.personal::before {
+  background-color: color-mix(in srgb, var(--tab-bar-active-color) 55%, var(--text-color));
+}

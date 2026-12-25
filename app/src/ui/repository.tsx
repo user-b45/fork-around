@@ -364,6 +364,9 @@ export class RepositoryView extends React.Component<
 
     return (
       <CompareSidebar
+        key={repository.path}
+        authorEmail={state.commitAuthor?.email}
+        allBranches={branchesState.allBranches}
         ref={this.compareSidebarRef}
         repository={repository}
         isLocalRepository={remote === null}

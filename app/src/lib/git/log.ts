@@ -122,7 +122,8 @@ export async function getCommits(
   revisionRange?: string,
   limit?: number,
   skip?: number,
-  additionalArgs: ReadonlyArray<string> = []
+  additionalArgs: ReadonlyArray<string> = [],
+  allowMissingRevision = true
 ): Promise<ReadonlyArray<Commit>> {
   const { formatArgs, parse } = createLogParser({
     sha: '%H', // SHA
@@ -170,7 +171,7 @@ export async function getCommits(
 
   args.push('--')
   const result = await git(args, repository.path, 'getCommits', {
-    successExitCodes: new Set([0, 128]),
+    successExitCodes: new Set(allowMissingRevision ? [0, 128] : [0]),
     encoding: 'buffer',
   })
 
