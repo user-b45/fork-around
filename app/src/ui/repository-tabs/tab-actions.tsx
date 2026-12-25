@@ -209,9 +209,13 @@ export function TabActions({
     <div className="repository-tabs__tools">
       <ToolbarDropdown
         className="repository-tabs__sync"
-        title={progress || 'Fetch all'}
+        title={progress || 'Fetch all selected'}
         icon={sync}
-        tooltip="Fetch all open repositories"
+        tooltip={
+          selectedTargets.length
+            ? `Fetch selected repositories (${selectedTargets.length})`
+            : 'Select repositories with Ctrl+Click or Shift+Click'
+        }
         ariaLabel="Fetch, pull and last results for open tabs"
         dropdownStyle={ToolbarDropdownStyle.MultiOption}
         dropdownState={dropdown}
@@ -219,7 +223,7 @@ export function TabActions({
         dropdownContentRenderer={menu}
         foldoutStyle={foldoutStyle}
         disabled={disabled}
-        onClick={fetchAll}
+        onClick={fetchSelected}
       />
       <BranchActions
         repositories={repositories}
