@@ -1,6 +1,6 @@
 name: 'Create Release Pull Request'
 
-on: create
+# on: create
 
 jobs:
   build:

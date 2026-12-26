@@ -1,14 +1,14 @@
 name: Copilot Evaluations
 
-on:
-  push:
-    branches:
-      - development
-  pull_request:
-    types:
-      - opened
-      - synchronize
-      - reopened
+# on:
+#   push:
+#     branches:
+#       - development
+#   pull_request:
+#     types:
+#       - opened
+#       - synchronize
+#       - reopened
 
 permissions: {}
 

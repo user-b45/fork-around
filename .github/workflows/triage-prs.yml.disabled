@@ -1,8 +1,8 @@
 # Place in .github/workflows/triage-prs.yml
 name: PR Triaging
-on:
-  pull_request_target:
-    types: [opened, reopened, labeled, edited, ready_for_review]
+# on:
+#   pull_request_target:
+#     types: [opened, reopened, labeled, edited, ready_for_review]
 
 jobs:
   close-invalid:

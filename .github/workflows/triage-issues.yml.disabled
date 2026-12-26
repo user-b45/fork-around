@@ -1,8 +1,8 @@
 # Place in .github/workflows/triage-issues.yml
 name: Issue Triaging
-on:
-  issues:
-    types: [opened, reopened, labeled, unlabeled, closed]
+# on:
+#   issues:
+#     types: [opened, reopened, labeled, unlabeled, closed]
 
 jobs:
   label-incoming:
