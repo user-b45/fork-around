@@ -468,6 +468,7 @@ export class RepositoryView extends React.Component<
     if (stashEntry.files.kind === StashedChangesLoadStates.Loaded) {
       return (
         <StashDiffViewer
+          key={JSON.stringify([this.props.repository.id, stashEntry.stashSha])}
           stashEntry={stashEntry}
           selectedStashedFile={selection.selectedStashedFile}
           stashedFileDiff={selection.selectedStashedFileDiff}

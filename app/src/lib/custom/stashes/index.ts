@@ -6,6 +6,7 @@ export {
   createManualStash,
   resolveStash,
   dropDesktopStashEntry,
+  applyStashFiles,
   applyStashEntry,
   popStashEntry,
   getStashedFiles,

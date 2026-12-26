@@ -6,6 +6,7 @@ import { exec } from 'dugite'
 import { Repository } from '../../../src/models/repository'
 import {
   applyStashEntry,
+  applyStashFiles,
   createManualStash,
   dropDesktopStashEntry,
   getStashedFiles,
@@ -51,6 +52,50 @@ async function save(repository: Repository, message: string, change: string) {
 }
 
 describe('ForkAround multi-stash Git operations', () => {
+  it('applies only selected tracked and untracked files and keeps the index and stash', async t => {
+    const repository = await setup(t)
+    const path = (name: string) => join(repository.path, name)
+    await writeFile(path('two.txt'), 'omit')
+    await writeFile(path('[one].bin'), Buffer.from([0, 255, 1]))
+    const entry = await save(repository, 'selection', 'edit\n')
+    const files = await getStashedFiles(
+      repository,
+      entry.stashSha,
+      entry.parents[2]
+    )
+    const selected = files.filter(f => f.path !== 'two.txt')
+    await writeFile(path('two.txt'), 'local')
+    await runGit(repository, ['add', 'two.txt'])
+    const index = await runGit(repository, ['write-tree'])
+    await applyStashFiles(repository, entry.stashSha, selected)
+    assert.equal(await readFile(path('one.txt'), 'utf8'), 'edit\n')
+    assert.deepEqual(
+      await readFile(path('[one].bin')),
+      Buffer.from([0, 255, 1])
+    )
+    assert.equal(await readFile(path('two.txt'), 'utf8'), 'local')
+    assert.equal(await runGit(repository, ['write-tree']), index)
+    assert.ok(await resolveStash(repository, entry.stashSha))
+  })
+
+  it('rejects the selection together if one file conflicts', async t => {
+    const repository = await setup(t)
+    await writeFile(join(repository.path, 'two.txt'), 'stash')
+    const entry = await save(repository, 'selection', 'edit\n')
+    const files = await getStashedFiles(repository, entry.stashSha)
+    await writeFile(join(repository.path, 'two.txt'), 'local')
+    await assert.rejects(applyStashFiles(repository, entry.stashSha, files))
+    assert.equal(
+      await readFile(join(repository.path, 'one.txt'), 'utf8'),
+      'original\n'
+    )
+    assert.equal(
+      await readFile(join(repository.path, 'two.txt'), 'utf8'),
+      'local'
+    )
+    assert.ok(await resolveStash(repository, entry.stashSha))
+  })
+
   it('lists manual, CLI and Desktop stashes newest first without replacing earlier saves', async t => {
     const repository = await setup(t)
     const first = await save(repository, 'first', 'first\n')

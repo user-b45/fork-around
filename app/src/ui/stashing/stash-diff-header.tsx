@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { IStashEntry } from '../../models/stash-entry'
+import { CommittedFileChange } from '../../models/status'
 import { Dispatcher } from '../dispatcher'
 import { Repository } from '../../models/repository'
 import { PopupType } from '../../models/popup'
@@ -7,6 +8,7 @@ import { Button } from '../lib/button'
 import { ErrorWithMetadata } from '../../lib/error-with-metadata'
 
 interface IStashDiffHeaderProps {
+  readonly selectedFiles: ReadonlyArray<CommittedFileChange>
   readonly stashEntry: IStashEntry
   readonly repository: Repository
   readonly dispatcher: Dispatcher
@@ -49,7 +51,15 @@ export class StashDiffHeader extends React.Component<
               onClick={this.onApplyClick}
               ariaDescribedBy="apply-description"
             >
-              Apply
+              Apply all
+            </Button>
+            <Button
+              type="button"
+              disabled={disabled || !this.props.selectedFiles.length}
+              onClick={this.onApplySelectedClick}
+              ariaDescribedBy="apply-description"
+            >
+              Apply selected ({this.props.selectedFiles.length})
             </Button>
             <Button
               type="button"
@@ -57,7 +67,7 @@ export class StashDiffHeader extends React.Component<
               onClick={this.onPopClick}
               ariaDescribedBy="apply-description"
             >
-              Pop
+              Pop all
             </Button>
             <Button
               type="button"
@@ -69,8 +79,8 @@ export class StashDiffHeader extends React.Component<
           </div>
           <div className="explanatory-text" id="apply-description">
             <span className="text">
-              <strong>Apply</strong> keeps the stash. <strong>Pop</strong>{' '}
-              removes it after applying successfully.
+              Apply keeps the stash. Pop all removes it after a successful
+              apply.
             </span>
           </div>
         </div>
@@ -108,14 +118,21 @@ export class StashDiffHeader extends React.Component<
   }
 
   private onApplyClick = () => this.applyChanges('apply')
+  private onApplySelectedClick = () => this.applyChanges('selected')
   private onPopClick = () => this.applyChanges('pop')
 
-  private async applyChanges(action: 'apply' | 'pop') {
+  private async applyChanges(action: 'apply' | 'pop' | 'selected') {
     const { dispatcher, repository, stashEntry } = this.props
 
     try {
       this.setState({ isApplying: true })
-      if (action === 'pop') {
+      if (action === 'selected') {
+        await dispatcher.applyStashFiles(
+          repository,
+          stashEntry.stashSha,
+          this.props.selectedFiles
+        )
+      } else if (action === 'pop') {
         await dispatcher.popStash(repository, stashEntry)
       } else {
         await dispatcher.applyStash(repository, stashEntry)

@@ -8,7 +8,10 @@ import {
   StashedFileChanges,
 } from '../../../../models/stash-entry'
 import { IStashListEntry, IStashOptions } from '../models/stash-types'
-import { CommittedFileChange } from '../../../../models/status'
+import {
+  AppFileStatusKind,
+  CommittedFileChange,
+} from '../../../../models/status'
 import { getChangedFiles } from '../../../git/log'
 import { createLogParser } from '../../../git/git-delimiter-parser'
 
@@ -213,6 +216,73 @@ export async function dropDesktopStashEntry(
     return true
   }
   return false
+}
+
+/** Apply the selected working-tree changes together, leaving the index and stash intact. */
+export async function applyStashFiles(
+  repository: Repository,
+  sha: string,
+  files: ReadonlyArray<CommittedFileChange>
+) {
+  const entry = await resolveStash(repository, sha)
+  if (!entry || !files.length) {
+    throw new Error('Select files from an existing stash.')
+  }
+  await checkStashIndex(repository)
+  const tracked: string[] = []
+  const untracked: string[] = []
+  for (const file of files) {
+    if (file.commitish === sha) {
+      tracked.push(file.path)
+      if (file.status.kind === AppFileStatusKind.Renamed) {
+        tracked.push(file.status.oldPath)
+      }
+    } else if (file.commitish === entry.parents[2]) {
+      untracked.push(file.path)
+    } else {
+      throw new Error('The stash selection changed. Select the files again.')
+    }
+  }
+
+  const patches: Buffer[] = []
+  // Untracked files live in a separate root commit. Generate one patch per
+  // tree and submit both to a single git apply so a conflict rejects the set.
+  for (const [revision, paths] of [
+    [sha, tracked],
+    [entry.parents[2], untracked],
+  ] as const) {
+    if (!paths.length) {
+      continue
+    }
+    const { stdout } = await git(
+      [
+        '--literal-pathspecs',
+        'diff-tree',
+        '--no-commit-id',
+        '--binary',
+        '--no-renames',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--no-color',
+        '--src-prefix=a/',
+        '--dst-prefix=b/',
+        '-r',
+        ...(revision === sha ? [entry.parents[0], sha] : ['--root', revision]),
+        '--',
+        ...paths,
+      ],
+      repository.path,
+      'diffStashFiles',
+      { encoding: 'buffer' }
+    )
+    patches.push(stdout)
+  }
+  await git(
+    ['apply', '--whitespace=nowarn', '-'],
+    repository.path,
+    'applyStashFiles',
+    { stdin: Buffer.concat(patches) }
+  )
 }
 
 export async function applyStashEntry(

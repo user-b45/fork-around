@@ -13,6 +13,7 @@ import {
 } from '../custom/stashes/services/stash-service'
 export { DesktopStashEntryMarker, getStashes, dropDesktopStashEntry }
 export {
+  applyStashFiles,
   applyStashEntry,
   createManualStash,
   getStashedFiles,

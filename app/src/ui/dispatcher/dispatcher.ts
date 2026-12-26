@@ -3107,6 +3107,14 @@ export class Dispatcher {
     return this.appStore._refreshStashes(repository)
   }
 
+  public applyStashFiles(
+    repository: Repository,
+    sha: string,
+    files: ReadonlyArray<CommittedFileChange>
+  ) {
+    return this.appStore._applyStashFiles(repository, sha, files)
+  }
+
   public applyStash(repository: Repository, entry: IStashEntry) {
     return this.appStore._popStashEntry(repository, entry, true)
   }

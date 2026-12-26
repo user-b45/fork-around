@@ -61,7 +61,20 @@ export const StashDiffViewerId = 'stash-diff-viewer'
  *
  * _(Like viewing a selected commit in history but for a stash)_
  */
-export class StashDiffViewer extends React.PureComponent<IStashDiffViewerProps> {
+export class StashDiffViewer extends React.PureComponent<
+  IStashDiffViewerProps,
+  { rows?: ReadonlyArray<number> }
+> {
+  public state: { rows?: ReadonlyArray<number> } = {}
+
+  private onSelectionChanged = (rows: ReadonlyArray<number>) => {
+    this.setState({ rows })
+    const file = this.getFiles()[rows[rows.length - 1]]
+    if (file) {
+      this.onSelectedFileChanged(file)
+    }
+  }
+
   private onSelectedFileChanged = (file: CommittedFileChange) =>
     this.props.dispatcher.selectStashedFile(this.props.repository, file)
 
@@ -120,6 +133,10 @@ export class StashDiffViewer extends React.PureComponent<IStashDiffViewerProps> 
     return (
       <section id={StashDiffViewerId}>
         <StashDiffHeader
+          selectedFiles={
+            this.state.rows?.map(row => files[row]) ??
+            (selectedStashedFile ? [selectedStashedFile] : [])
+          }
           stashEntry={stashEntry}
           repository={repository}
           dispatcher={dispatcher}
@@ -137,6 +154,8 @@ export class StashDiffViewer extends React.PureComponent<IStashDiffViewerProps> 
             description="Stash file list"
           >
             <FileList
+              selectedRows={this.state.rows}
+              onSelectionChanged={this.onSelectionChanged}
               files={files}
               onSelectedFileChanged={this.onSelectedFileChanged}
               selectedFile={selectedStashedFile}

@@ -7,6 +7,8 @@ import { CommittedFileItem } from './committed-file-item'
 
 interface IFileListProps {
   readonly files: ReadonlyArray<CommittedFileChange>
+  readonly selectedRows?: ReadonlyArray<number>
+  readonly onSelectionChanged?: (rows: ReadonlyArray<number>) => void
   readonly selectedFile: CommittedFileChange | null
   readonly onSelectedFileChanged: (file: CommittedFileChange) => void
   readonly onRowDoubleClick: (row: number, source: ClickSource) => void
@@ -75,8 +77,12 @@ export class FileList extends React.Component<IFileListProps, IFileListState> {
           rowRenderer={this.renderFile}
           rowCount={this.props.files.length}
           rowHeight={29}
-          selectedRows={this.selectedRowsForFile()}
-          onSelectedRowChanged={this.onSelectedRowChanged}
+          selectionMode={this.props.onSelectionChanged ? 'multi' : 'single'}
+          onSelectionChanged={this.props.onSelectionChanged}
+          selectedRows={this.props.selectedRows ?? this.selectedRowsForFile()}
+          onSelectedRowChanged={
+            this.props.onSelectionChanged ? undefined : this.onSelectedRowChanged
+          }
           onRowDoubleClick={this.props.onRowDoubleClick}
           onRowContextMenu={this.onRowContextMenu}
           onRowKeyboardFocus={this.onRowFocus}

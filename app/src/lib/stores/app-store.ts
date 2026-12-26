@@ -366,6 +366,7 @@ import { ComputedAction } from '../../models/computed-action'
 import {
   createDesktopStashEntry,
   createManualStash,
+  applyStashFiles,
   applyStashEntry,
   getLastDesktopStashEntryForBranch,
   popStashEntry,
@@ -11210,6 +11211,20 @@ export class AppStore extends TypedBaseStore<IAppState> {
   }
 
   /** This shouldn't be called directly. See `Dispatcher`. */
+  public async _applyStashFiles(
+    repository: Repository,
+    sha: string,
+    files: ReadonlyArray<CommittedFileChange>
+  ) {
+    return this.withStashOrCheckout(repository, async () => {
+      try {
+        await applyStashFiles(repository, sha, files)
+      } finally {
+        await this._refreshRepository(repository)
+      }
+    })
+  }
+
   public async _popStashEntry(
     repository: Repository,
     stashEntry: IStashEntry,
