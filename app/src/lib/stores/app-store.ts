@@ -369,6 +369,7 @@ import {
   applyStashEntry,
   getLastDesktopStashEntryForBranch,
   popStashEntry,
+  restoreStashAfterCheckout,
   dropDesktopStashEntry,
   moveStashEntry,
 } from '../git/stash'
@@ -377,6 +378,7 @@ import {
   BranchCheckoutStrategy,
   defaultUncommittedChangesStrategy,
 } from '../../models/uncommitted-changes-strategy'
+import { unresolvedIndexMessage } from '../custom/stashes/services/stash-service'
 import { IStashEntry, StashedChangesLoadStates } from '../../models/stash-entry'
 import { MenuLabelsEvent } from '../../models/menu-labels'
 import { findRemoteBranchName } from './helpers/find-branch-name'
@@ -387,11 +389,7 @@ import {
   isValidTutorialStep,
 } from '../../models/tutorial-step'
 import { OnboardingTutorialAssessor } from './helpers/tutorial-assessor'
-import {
-  getConflictedFiles,
-  getUntrackedFiles,
-  hasUnresolvedConflicts,
-} from '../status'
+import { getConflictedFiles, hasUnresolvedConflicts } from '../status'
 import { isBranchPushable } from '../helpers/push-control'
 import {
   findAssociatedPullRequest,
@@ -824,6 +822,10 @@ export class AppStore extends TypedBaseStore<IAppState> {
    * Operations don't start on them, since their state is about to move.
    */
   private readonly movingWorktrees = new Set<string>()
+
+  // The assisted-commit fence allows ordinary mutations to overlap. Keep a
+  // stash transaction exclusive through checkout, restore and refresh.
+  private readonly activeStashOrCheckout = new Set<string>()
 
   private repositoryAccountPromptQueue: Promise<void> = Promise.resolve()
 
@@ -5247,12 +5249,34 @@ export class AppStore extends TypedBaseStore<IAppState> {
     branch: Branch,
     explicitStrategy?: BranchCheckoutStrategy
   ): Promise<Repository> {
-    return this.withAssistedCommitMutationResources(repository, async () => {
+    return this.withStashOrCheckout(repository, async () => {
       this.assistedCommits.state.assertAvailable(repository)
       return withRepositoryGitOperation(repository.path, 'mutation', () =>
         this.checkoutBranchCore(repository, branch, explicitStrategy)
       )
     })
+  }
+
+  private async withStashOrCheckout<T>(
+    repository: Repository,
+    operation: () => Promise<T>
+  ) {
+    const path = await canonicalMutationPath(repository.path)
+    const key = __WIN32__ ? path.toLowerCase() : path
+    if (this.activeStashOrCheckout.has(key)) {
+      throw new Error(
+        'A stash or checkout is already in progress for this repository.'
+      )
+    }
+    this.activeStashOrCheckout.add(key)
+    try {
+      return await this.withAssistedCommitMutationResources(
+        repository,
+        operation
+      )
+    } finally {
+      this.activeStashOrCheckout.delete(key)
+    }
   }
 
   private async checkoutBranchCore(
@@ -5264,14 +5288,22 @@ export class AppStore extends TypedBaseStore<IAppState> {
     const { changesState, branchesState } = repositoryState
     const { currentBranchProtected } = changesState
     const { tip } = branchesState
-    const hasChanges = changesState.workingDirectory.files.length > 0
+    const status = await getStatus(repository, true, true)
+    const hasChanges = status.workingDirectory.files.length > 0
 
     const bulk =
       explicitStrategy === 'require-clean-working-tree' ||
       typeof explicitStrategy === 'object'
 
+    if (status.doConflictedFilesExist) {
+      const error = new Error(unresolvedIndexMessage)
+      if (bulk) {
+        throw error
+      }
+      this.emitError(error)
+      return repository
+    }
     if (bulk) {
-      const status = await getStatus(repository)
       if (
         !status?.exists ||
         !status.currentTip ||
@@ -5282,22 +5314,14 @@ export class AppStore extends TypedBaseStore<IAppState> {
         status.mergeHeadFound ||
         status.rebaseInternalState ||
         status.isCherryPickingHeadFound ||
-        status.squashMsgFound ||
-        status.doConflictedFilesExist
+        status.squashMsgFound
       ) {
         throw new Error('The working tree changed. Refresh and try again.')
-      }
-      if (status.currentBranch === branch.name) {
-        return repository
       }
     }
 
     // No point in checking out the currently checked out branch.
-    if (
-      !bulk &&
-      tip.kind === TipState.Valid &&
-      tip.branch.name === branch.name
-    ) {
+    if (status.currentBranch === branch.name) {
       return repository
     }
 
@@ -5342,6 +5366,22 @@ export class AppStore extends TypedBaseStore<IAppState> {
       }
     }
 
+    if (
+      strategy === UncommittedChangesStrategy.StashOnCurrentBranch &&
+      hasChanges
+    ) {
+      if (!status.currentBranch || !status.currentTip) {
+        throw new Error(
+          'Cannot save changes without a current branch and commit.'
+        )
+      }
+      strategy = {
+        changes: 'leave',
+        source: status.currentBranch,
+        tip: status.currentTip,
+      }
+    }
+
     const checkout = (repository: Repository) => {
       // We always want to end with refreshing the repository regardless of
       // whether the checkout succeeded or not in order to present the most
@@ -5379,31 +5419,34 @@ export class AppStore extends TypedBaseStore<IAppState> {
     const { currentRemote } = this.gitStoreCache.get(repository)
 
     if (typeof strategy === 'object') {
-      return this.checkoutWithBulkChanges(
+      return this.checkoutWithSavedChanges(
         repository,
         branch,
         currentRemote,
         strategy
       )
     }
-    if (strategy === UncommittedChangesStrategy.StashOnCurrentBranch) {
-      return this.checkoutAndLeaveChanges(repository, branch, currentRemote)
-    } else if (strategy === UncommittedChangesStrategy.MoveToNewBranch) {
+    if (strategy === UncommittedChangesStrategy.MoveToNewBranch) {
       return this.checkoutAndBringChanges(repository, branch, currentRemote)
     } else {
       return this.checkoutIgnoringChanges(repository, branch, currentRemote)
     }
   }
 
-  private async checkoutWithBulkChanges(
+  private async checkoutWithSavedChanges(
     repository: Repository,
     branch: Branch,
     remote: IRemote | null,
-    strategy: Extract<BranchCheckoutStrategy, object>
+    strategy: {
+      readonly changes: 'bring' | 'leave' | 'move'
+      readonly source: string | undefined
+      readonly tip: string
+    }
   ) {
-    const source = strategy.source
+    const source =
+      strategy.changes === 'move' ? branch.name : strategy.source ?? branch.name
     const before = await getLastDesktopStashEntryForBranch(repository, source)
-    const timer = startTimer('Stash bulk switch edits', repository)
+    const timer = startTimer('Stash before checkout', repository)
     const created = await createDesktopStashEntry(
       repository,
       source,
@@ -5417,19 +5460,32 @@ export class AppStore extends TypedBaseStore<IAppState> {
     const clean = await getStatus(repository)
     if (
       !clean ||
-      clean.currentBranch !== source ||
+      clean.currentBranch !== strategy.source ||
       clean.currentTip !== strategy.tip ||
       clean.workingDirectory.files.length
     ) {
       throw new Error('Working tree changed. Saved edits are in Stashes.')
     }
+    if (strategy.changes === 'leave') {
+      this.statsStore.increment('stashCreatedOnCurrentBranchCount')
+    }
     await this.checkoutIgnoringChanges(repository, branch, remote)
-    if (strategy.changes === 'bring') {
-      const restore = startTimer('Restore bulk switch edits', repository)
+    if (strategy.changes === 'move') {
+      // Like Desktop's stash pop, merge into the working tree without --index.
+      // Conflicts are shown in Changes and the original stash stays available.
+      if (await applyStashEntry(repository, stash.stashSha, false)) {
+        await dropDesktopStashEntry(repository, stash.stashSha)
+      }
+    } else if (strategy.changes === 'bring') {
+      const restore = startTimer('Reapply stash after checkout', repository)
+      let outcome
       try {
-        if (!(await applyStashEntry(repository, stash.stashSha, true))) {
-          throw new Error('Resolve conflicts before continuing.')
-        }
+        outcome = await restoreStashAfterCheckout(
+          repository,
+          stash.stashSha,
+          branch.nameWithoutRemote,
+          branch.tip.sha
+        )
       } catch (error) {
         throw new Error(
           'Switched, but could not restore all changes. Stash retained. ' +
@@ -5438,7 +5494,14 @@ export class AppStore extends TypedBaseStore<IAppState> {
       } finally {
         restore.done()
       }
-      await dropDesktopStashEntry(repository, stash.stashSha)
+      if (outcome === 'conflicts') {
+        throw new Error(
+          'Switched branches. Resolve the conflicting files in Changes. The original stash was kept.'
+        )
+      }
+      if (outcome === 'restored') {
+        await dropDesktopStashEntry(repository, stash.stashSha)
+      }
     }
   }
 
@@ -5451,31 +5514,6 @@ export class AppStore extends TypedBaseStore<IAppState> {
     await checkoutBranch(repository, branch, currentRemote, progress => {
       this.updateCheckoutProgress(repository, progress)
     })
-  }
-
-  /**
-   * Checkout the given branch and leave any local changes on the current branch
-   */
-  private async checkoutAndLeaveChanges(
-    repository: Repository,
-    branch: Branch,
-    currentRemote: IRemote | null
-  ) {
-    const repositoryState = this.repositoryStateCache.get(repository)
-    const { workingDirectory } = repositoryState.changesState
-    const { tip } = repositoryState.branchesState
-
-    if (tip.kind === TipState.Valid && workingDirectory.files.length > 0) {
-      const timer = startTimer('Stash before checkout', repository)
-      try {
-        await this.createStashEntry(repository, tip.branch)
-      } finally {
-        timer.done()
-      }
-      this.statsStore.increment('stashCreatedOnCurrentBranchCount')
-    }
-
-    return this.checkoutIgnoringChanges(repository, branch, currentRemote)
   }
 
   /**
@@ -5500,26 +5538,19 @@ export class AppStore extends TypedBaseStore<IAppState> {
         throw checkoutError
       }
 
-      const stash = (await this.createStashEntry(repository, branch))
-        ? await getLastDesktopStashEntryForBranch(repository, branch)
-        : null
-
-      // Failing to stash the changes when we know that there are changes
-      // preventing a checkout is very likely due to assume-unchanged or
-      // skip-worktree. So instead of showing a "could not create stash" error
-      // we'll show the checkout error to the user and let them figure it out.
-      if (stash === null) {
+      const status = await getStatus(repository, true, true)
+      if (
+        !status.currentTip ||
+        status.doConflictedFilesExist ||
+        !status.workingDirectory.files.length
+      ) {
         throw checkoutError
       }
-
-      await this.checkoutIgnoringChanges(repository, branch, currentRemote)
-      const timer = startTimer('Reapply stash after checkout', repository)
-      try {
-        await popStashEntry(repository, stash.stashSha)
-      } finally {
-        timer.done()
-      }
-
+      await this.checkoutWithSavedChanges(repository, branch, currentRemote, {
+        changes: 'move',
+        source: status.currentBranch,
+        tip: status.currentTip,
+      })
       this.statsStore.increment('changesTakenToNewBranchCount')
     }
   }
@@ -5580,7 +5611,7 @@ export class AppStore extends TypedBaseStore<IAppState> {
     repository: Repository,
     commit: CommitOneLine
   ): Promise<Repository> {
-    return this.withAssistedCommitMutationResources(repository, async () => {
+    return this.withStashOrCheckout(repository, async () => {
       this.assistedCommits.state.assertAvailable(repository)
       return withRepositoryGitOperation(repository.path, 'mutation', () =>
         this.checkoutCommitCore(repository, commit)
@@ -5640,7 +5671,7 @@ export class AppStore extends TypedBaseStore<IAppState> {
     repository: Repository,
     options: IStashOptions
   ): Promise<boolean> {
-    return this.withAssistedCommitMutationResources(repository, async () => {
+    return this.withStashOrCheckout(repository, async () => {
       this.assistedCommits.state.assertAvailable(repository)
       return withRepositoryGitOperation(
         repository.path,
@@ -11178,21 +11209,13 @@ export class AppStore extends TypedBaseStore<IAppState> {
     )
   }
 
-  private async createStashEntry(repository: Repository, branch: Branch) {
-    const { changesState } = this.repositoryStateCache.get(repository)
-    const { workingDirectory } = changesState
-    const untrackedFiles = getUntrackedFiles(workingDirectory)
-
-    return createDesktopStashEntry(repository, branch, untrackedFiles)
-  }
-
   /** This shouldn't be called directly. See `Dispatcher`. */
   public async _popStashEntry(
     repository: Repository,
     stashEntry: IStashEntry,
     keep = false
   ) {
-    return this.withAssistedCommitMutationResources(repository, async () => {
+    return this.withStashOrCheckout(repository, async () => {
       this.assistedCommits.state.assertAvailable(repository)
       return withRepositoryGitOperation(
         repository.path,
@@ -11207,6 +11230,11 @@ export class AppStore extends TypedBaseStore<IAppState> {
             if (!success || keep) {
               this._hideStashedChanges(repository)
             }
+            if (!success) {
+              throw new Error(
+                'The stash was retained. ' + unresolvedIndexMessage
+              )
+            }
           } finally {
             await this._refreshRepository(repository)
           }
@@ -11220,7 +11248,7 @@ export class AppStore extends TypedBaseStore<IAppState> {
     repository: Repository,
     stashEntry: IStashEntry
   ) {
-    return this.withAssistedCommitMutationResources(repository, async () => {
+    return this.withStashOrCheckout(repository, async () => {
       this.assistedCommits.state.assertAvailable(repository)
       return withRepositoryGitOperation(repository.path, 'mutation', () =>
         this.dropStashEntryCore(repository, stashEntry)

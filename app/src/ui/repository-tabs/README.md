@@ -10,7 +10,7 @@ for the central integration inventory.
 
 ## Open-tab actions
 
-The renderer provides Desktop's dispatcher through TabActionsContext in `ui/index.tsx`. Keep the split button in `tab-actions.tsx` and batch behavior in `tab-sync.ts`. The batch takes a snapshot of open tabs, refreshes each repository, and delegates network operations to Desktop. A fetch request can resolve even when Desktop handles a failure or skips a busy repository. Check Desktop's error dialog and the dropdown results.
+The renderer provides Desktop's dispatcher through TabActionsContext in `ui/index.tsx`. Keep the split button in `tab-actions.tsx` and batch behavior in `tab-sync.ts`. The batch takes a snapshot of its target tabs, refreshes each repository, and delegates network operations to Desktop. A fetch request can resolve even when Desktop handles a failure or skips a busy repository. Check Desktop's error dialog and the dropdown results.
 
 Run `npm run test:unit -- app/test/unit/ui/tab-sync-test.ts` to exercise the batch without network traffic.
 
@@ -29,8 +29,7 @@ also persists drag-and-drop ordering.
 
 `context-menu/repository-tab-menu.ts` builds a native contextual menu. The Add
 menu reuses the existing AddRepository, CloneRepository (including URL), and
-CreateRepository popups. Fetch/pull expose current, selected and all open
-scopes; the legacy primary Fetch all button is retained. `operation-lock.ts`
+CreateRepository popups. The primary fetch action uses only selected tabs and runs up to three fetches concurrently. The menu also offers current-repository fetch and sequential pulls for current, selected or all open tabs. `operation-lock.ts`
 prevents concurrent mutations originating in these tab features. Desktop
 continues to own Git-operation safeguards.
 

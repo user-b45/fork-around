@@ -39,7 +39,7 @@ describe('Open tab actions', () => {
     assert.notEqual(icon, repositoryIcon(2))
   })
 
-  it('fetches open repositories in order and continues after a failure', async () => {
+  it('reports repositories in tab order and continues after a fetch failure', async () => {
     const calls: string[] = []
     const dispatcher = mockDispatcher(calls)
     const results = await syncTabs(
@@ -63,6 +63,28 @@ describe('Open tab actions', () => {
       results.map(r => r.message),
       ['Failed — check repository', 'No remote', 'Fetch requested']
     )
+  })
+
+  it('fetches at most three tabs concurrently and reports completed work', async () => {
+    const targets = [...repositories, { path: 'four' } as Repository]
+    let active = 0
+    let peak = 0
+    const progress: number[] = []
+    const results = await syncTabs(
+      targets, 'fetch', {
+        ...mockDispatcher([]),
+        fetch: async () => {
+          active++
+          peak = Math.max(peak, active)
+          await Promise.resolve()
+          active--
+        },
+      },
+      async () => null, async () => true, count => progress.push(count)
+    )
+    assert.equal(peak, 3)
+    assert.deepEqual(progress, [0, 1, 2, 3, 4])
+    assert.deepEqual(results.map(r => r.path), targets.map(r => r.path))
   })
 
   it('skips dirty tabs and rechecks for divergence before pulling', async () => {

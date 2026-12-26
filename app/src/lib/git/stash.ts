@@ -1,10 +1,9 @@
-import { git, GitError } from './core'
+import { git } from './core'
 import { Repository } from '../../models/repository'
 import { IStashEntry } from '../../models/stash-entry'
 import { WorkingDirectoryFileChange } from '../../models/status'
 import { stageFiles } from './update-index'
 import { Branch } from '../../models/branch'
-import { coerceToString } from './coerce-to-string'
 
 // Keep upstream branch-switch callers on their existing Git API.
 import {
@@ -18,6 +17,7 @@ export {
   createManualStash,
   getStashedFiles,
   popStashEntry,
+  restoreStashAfterCheckout,
 } from '../custom/stashes/services/stash-service'
 
 /**
@@ -79,14 +79,14 @@ export async function createDesktopStashEntry(
   untrackedFilesToStage: ReadonlyArray<WorkingDirectoryFileChange>,
   includeUntracked = false
 ): Promise<boolean> {
-  // We must ensure that no untracked files are present before stashing
-  // See https://github.com/desktop/desktop/pull/8085
-  // First ensure that all changes in file are selected
-  // (in case the user has not explicitly checked the checkboxes for the untracked files)
-  const fullySelectedUntrackedFiles = untrackedFilesToStage.map(x =>
-    x.withIncludeAll(true)
-  )
-  await stageFiles(repository, fullySelectedUntrackedFiles)
+  // Older callers explicitly stage files. Branch switching uses -u so Git
+  // records untracked files separately without first changing the index.
+  if (!includeUntracked && untrackedFilesToStage.length > 0) {
+    await stageFiles(
+      repository,
+      untrackedFilesToStage.map(file => file.withIncludeAll(true))
+    )
+  }
 
   const branchName = typeof branch === 'string' ? branch : branch.name
   const message = createDesktopStashMessage(branchName)
@@ -98,50 +98,7 @@ export async function createDesktopStashEntry(
     message,
   ]
 
-  const result = await git(args, repository.path, 'createStashEntry').catch(
-    e => {
-      // Note: 2024: Here be dragons. As I converted this code to get rid of the
-      // successExitCode use I got curious about the assumptions made in the
-      // following logic. It assumes that as long as the exit code for `git
-      // stash push` is 1 and there are no lines beginning with "error: " then
-      // a stash was created. That didn't hold up to a quick read of the stash
-      // code. For example, running git stash push in an unborn repository will
-      // get you an exit code of 1 but no stash was created:
-      //
-      // % git stash push -m foo ; echo $?
-      // You do not have the initial commit yet
-      // 1
-      //
-      // I'm not going to mess with this now but I felt the need to document
-      // my findings should I or any other brave soul choose to tackle this in
-      // the future.
-      if (e instanceof GitError && e.result.exitCode === 1) {
-        // search for any line starting with `error:` -  /m here to ensure this is
-        // applied to each line, without needing to split the text
-        const errorPrefixRe = /^error: /m
-
-        const matches = errorPrefixRe.exec(coerceToString(e.result.stderr))
-        if (matches !== null && matches.length > 0) {
-          // rethrow, because these messages should prevent the stash from being created
-          return Promise.reject(e)
-        }
-
-        // if no error messages were emitted by Git, we should log but continue because
-        // a valid stash was created and this should not interfere with the checkout
-
-        log.info(
-          `[createDesktopStashEntry] a stash was created successfully but exit code ${result.exitCode} reported. stderr: ${result.stderr}`
-        )
-        return e.result
-      }
-      return Promise.reject(e)
-    }
-  )
-
-  // Stash doesn't consider it an error that there aren't any local changes to save.
-  if (result.stdout === 'No local changes to save\n') {
-    return false
-  }
-
-  return true
+  // A non-zero exit status is never sufficient proof that it is safe to switch.
+  const result = await git(args, repository.path, 'createStashEntry')
+  return result.stdout.trim() !== 'No local changes to save'
 }

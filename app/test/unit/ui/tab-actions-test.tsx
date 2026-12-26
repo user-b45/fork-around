@@ -59,7 +59,7 @@ it('renders icons alongside the full fetch and pull labels', () => {
   fireEvent.click(
     screen.getByRole('button', { name: /Fetch, pull and last results/ })
   )
-  for (const label of ['Fetch all open tabs', 'Pull all open tabs']) {
+  for (const label of [/Fetch selected repositories/, 'Pull all open tabs']) {
     const text = screen.getByText(label)
     assert.equal(text.tagName, 'SPAN')
     assert.ok(text.previousElementSibling?.matches('svg.octicon'))
@@ -70,6 +70,46 @@ it('renders icons alongside the full fetch and pull labels', () => {
       screen.getByText('Pull all open tabs')
   )
   view.unmount()
+})
+
+it('fetches only the selection captured when the primary button is clicked', async t => {
+  const previous = repositorySelection.snapshot()
+  const repos = await Promise.all([1, 2, 3].map(async id => {
+    const repo = await setupEmptyRepositoryDefaultMain(t)
+    const result = await exec(['remote', 'add', 'origin', repo.path], repo.path)
+    assert.equal(result.exitCode, 0)
+    return new Repository(repo.path, id, null, false)
+  }))
+  const fetched: number[] = []
+  const dispatcher = {
+    fetch: async (repo: Repository) => { fetched.push(repo.id) },
+    pull: async () => {},
+    refreshRepository: async () => {},
+  }
+  repositorySelection.selectAll([1,3])
+  const view = render(
+    <TabActionsContext.Provider value={dispatcher}>
+      <TabActions repositories={repos} activeId={2} switching={false} />
+    </TabActionsContext.Provider>
+  )
+  try {
+    fireEvent.click(screen.getByText('Fetch selected (2)'))
+    repositorySelection.selectOnly(2)
+    await waitFor(() => assert.ok(screen.getByText('Fetch selected (1)')), {
+      timeout: 15000,
+    })
+    assert.deepEqual([...fetched].sort(), [1, 3])
+    repositorySelection.selectAll([])
+    await waitFor(() =>
+      assert.equal(
+        screen.getByText('Fetch selected (0)').closest('button')?.getAttribute('aria-disabled'),
+        'true'
+      )
+    )
+  } finally {
+    view.unmount()
+    repositorySelection.selectAll(previous)
+  }
 })
 
 it('opens the native bulk-branch popup from the primary button with only selected repositories', () => {

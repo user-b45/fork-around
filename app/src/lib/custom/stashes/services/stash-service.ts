@@ -1,5 +1,5 @@
-import { hasConflictedFiles } from '../../../status'
 import { getStatus } from '../../../git/status'
+import { coerceToString } from '../../../git/coerce-to-string'
 import { git, GitError } from '../../../git/core'
 import { Repository } from '../../../../models/repository'
 import {
@@ -77,6 +77,20 @@ export async function getStashes(repository: Repository): Promise<StashResult> {
   return { entries, desktopEntries, stashEntryCount: entries.length }
 }
 
+export const unresolvedIndexMessage =
+  'Resolve the conflicts and stage the resolved files before stashing or switching branches.'
+
+async function checkStashIndex(repository: Repository) {
+  const { stdout } = await git(
+    ['ls-files', '--unmerged', '-z'],
+    repository.path,
+    'checkStashConflicts'
+  )
+  if (stdout.length > 0) {
+    throw new Error(unresolvedIndexMessage)
+  }
+}
+
 /** Manual saves never use the marker reserved for automatic branch stashes. */
 export async function createManualStash(
   repository: Repository,
@@ -93,6 +107,7 @@ export async function createManualStash(
       'This name contains a reserved GitHub Desktop stash marker.'
     )
   }
+  await checkStashIndex(repository)
   let stagedOnly = false
   if (paths) {
     // Git copies the entire index into a stash even with a pathspec.
@@ -203,11 +218,12 @@ export async function dropDesktopStashEntry(
 export async function applyStashEntry(
   repository: Repository,
   sha: string,
-  restoreIndex = false
+  restoreIndex = true
 ) {
   if (!(await resolveStash(repository, sha))) {
     throw new Error('This stash no longer exists.')
   }
+  await checkStashIndex(repository)
   try {
     await git(
       ['stash', 'apply', '--quiet', ...(restoreIndex ? ['--index'] : []), sha],
@@ -218,11 +234,51 @@ export async function applyStashEntry(
   } catch (error) {
     if (error instanceof GitError && error.result.exitCode === 1) {
       const status = await getStatus(repository)
-      if (status && hasConflictedFiles(status.workingDirectory)) {
+      if (status?.doConflictedFilesExist) {
         return false
       }
     }
     throw error
+  }
+}
+
+/** Restore staging when possible, otherwise let Git merge the working files. */
+export async function restoreStashAfterCheckout(
+  repository: Repository,
+  sha: string,
+  targetBranch: string,
+  targetTip: string
+) {
+  try {
+    return (await applyStashEntry(repository, sha)) ? 'restored' : 'conflicts'
+  } catch (error) {
+    // Git rejected the index patch before merging. Never retry a partial apply.
+    if (
+      !(error instanceof GitError) ||
+      !/^error: conflicts in index\. Try without --index\.\r?$/m.test(
+        coerceToString(error.result.stderr)
+      )
+    ) {
+      throw error
+    }
+    const status = await getStatus(repository, true, true)
+    if (
+      status.currentBranch !== targetBranch ||
+      status.currentTip !== targetTip ||
+      status.workingDirectory.files.length !== 0 ||
+      status.doConflictedFilesExist ||
+      status.mergeHeadFound ||
+      status.rebaseInternalState ||
+      status.isCherryPickingHeadFound ||
+      status.squashMsgFound
+    ) {
+      throw error
+    }
+    // The original index can contain edits absent from the working tree.
+    // Keep its stash even if the three-way merge completes cleanly.
+    return (await applyStashEntry(repository, sha, false))
+      ? 'without-index'
+      : 'conflicts'
   }
 }
 

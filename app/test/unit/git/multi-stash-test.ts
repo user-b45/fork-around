@@ -17,6 +17,7 @@ import {
 import {
   createDesktopStashEntry,
   getLastDesktopStashEntryForBranch,
+  restoreStashAfterCheckout,
 } from '../../../src/lib/git/stash'
 import { setupEmptyRepository } from '../../helpers/repositories'
 import { getStatusOrThrow } from '../../helpers/status'
@@ -154,6 +155,53 @@ describe('ForkAround multi-stash Git operations', () => {
     assert.equal((await getStashes(repository)).entries.length, 0)
   })
 
+  it('restores the index separately from the worktree for a partially staged selection', async t => {
+    const repository = await setup(t)
+    const path = join(repository.path, 'one.txt')
+    await writeFile(path, 'staged\n')
+    await runGit(repository, ['add', 'one.txt'])
+    await writeFile(path, 'working\n')
+    await writeFile(join(repository.path, 'two.txt'), 'unchecked\n')
+    assert(
+      await createManualStash(repository, {
+        message: 'partial',
+        includeUntracked: true,
+        paths: ['one.txt'],
+      })
+    )
+    const entry = (await getStashes(repository)).entries[0]
+    assert(await popStashEntry(repository, entry.stashSha))
+    assert.equal(await runGit(repository, ['show', ':one.txt']), 'staged')
+    assert.equal(await readFile(path, 'utf8'), 'working\n')
+    assert.equal(
+      await readFile(join(repository.path, 'two.txt'), 'utf8'),
+      'unchecked\n'
+    )
+  })
+
+  it('merges working edits when the staged patch context changed and keeps the index backup', async t => {
+    const repository = await setup(t)
+    const file = join(repository.path, 'one.txt')
+    await writeFile(file, 'first\nmiddle\nlast\n')
+    await runGit(repository, ['commit', '-am', 'base'])
+    await writeFile(file, 'first\nmiddle\nstaged\n')
+    await runGit(repository, ['add', 'one.txt'])
+    const entry = await save(repository, 'partial', 'first\nmiddle\nlocal\n')
+    await runGit(repository, ['checkout', '-b', 'topic'])
+    await writeFile(file, 'remote\nmiddle\nlast\n')
+    await runGit(repository, ['commit', '-am', 'target'])
+    const tip = await runGit(repository, ['rev-parse', 'HEAD'])
+    assert.equal(
+      await restoreStashAfterCheckout(repository, entry.stashSha, 'topic', tip),
+      'without-index'
+    )
+    assert.equal(await readFile(file, 'utf8'), 'remote\nmiddle\nlocal\n')
+    assert.equal(
+      await runGit(repository, ['show', 'stash@{0}^2:one.txt']),
+      'first\nmiddle\nstaged'
+    )
+  })
+
   it('stashes both sides of a selected rename', async t => {
     const repository = await setup(t)
     await runGit(repository, ['mv', 'one.txt', 'renamed.txt'])
@@ -177,6 +225,10 @@ describe('ForkAround multi-stash Git operations', () => {
     )
     const entry = (await getStashes(repository)).entries[0]
     assert(await popStashEntry(repository, entry.stashSha))
+    assert.equal(
+      await runGit(repository, ['diff', '--cached', '--name-status', '-M']),
+      'R100\tone.txt\trenamed.txt'
+    )
     assert.equal(
       await readFile(join(repository.path, 'renamed.txt'), 'utf8'),
       'original\n'
@@ -358,6 +410,16 @@ describe('ForkAround multi-stash Git operations', () => {
         file => file.status.kind === AppFileStatusKind.Conflicted
       )
     )
+    const unmerged = await runGit(repository, ['ls-files', '-u'])
+    assert.ok(unmerged)
+    await assert.rejects(
+      createManualStash(repository, {
+        message: 'blocked',
+        includeUntracked: true,
+      }),
+      /resolve.*conflict/i
+    )
+    assert.equal(await runGit(repository, ['ls-files', '-u']), unmerged)
     assert.deepEqual(
       (await getStashes(repository)).entries.map(entry => entry.stashSha),
       [second.stashSha, first.stashSha]

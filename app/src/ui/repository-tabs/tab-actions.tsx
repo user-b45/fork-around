@@ -58,7 +58,7 @@ export function TabActions({
   const running = React.useRef(false)
   const disabled = switching || !!progress || repositories.length === 0
   const run = React.useCallback(
-    async (action: SyncAction, scope: OperationScope = 'all') => {
+    async (action: SyncAction, scope: OperationScope) => {
       if (!dispatcher || disabled || running.current) {
         return
       }
@@ -99,8 +99,7 @@ export function TabActions({
     },
     [dispatcher, disabled, repositories, activeId]
   )
-  const fetchAll = React.useCallback(() => void run('fetch'), [run])
-  const pullAll = React.useCallback(() => void run('pull'), [run])
+  const pullAll = React.useCallback(() => void run('pull', 'all'), [run])
   const fetchCurrent = React.useCallback(
     () => void run('fetch', 'current'),
     [run]
@@ -142,7 +141,8 @@ export function TabActions({
           onClick={fetchSelected}
           disabled={disabled || selectedTargets.length === 0}
         >
-          Fetch selected repositories ({selectedTargets.length})
+          <Octicon symbol={sync} />
+          <span>Fetch selected repositories ({selectedTargets.length})</span>
         </button>
         <button
           type="button"
@@ -151,15 +151,6 @@ export function TabActions({
           disabled={disabled || selectedTargets.length === 0}
         >
           Pull selected repositories ({selectedTargets.length})
-        </button>
-        <button
-          type="button"
-          className="repository-tabs__menu-item"
-          onClick={fetchAll}
-          disabled={disabled}
-        >
-          <Octicon symbol={sync} />
-          <span>Fetch all open tabs</span>
         </button>
         <button
           type="button"
@@ -190,7 +181,6 @@ export function TabActions({
       </div>
     ),
     [
-      fetchAll,
       pullAll,
       fetchCurrent,
       pullCurrent,
@@ -209,12 +199,12 @@ export function TabActions({
     <div className="repository-tabs__tools">
       <ToolbarDropdown
         className="repository-tabs__sync"
-        title={progress || 'Fetch all selected'}
+        title={progress || `Fetch selected (${selectedTargets.length})`}
         icon={sync}
         tooltip={
-          selectedTargets.length
-            ? `Fetch selected repositories (${selectedTargets.length})`
-            : 'Select repositories with Ctrl+Click or Shift+Click'
+          selectedTargets.length === 0
+            ? 'Select repositories with Ctrl+Click or Shift+Click'
+            : 'Fetch all selected repositories'
         }
         ariaLabel="Fetch, pull and last results for open tabs"
         dropdownStyle={ToolbarDropdownStyle.MultiOption}
@@ -223,6 +213,7 @@ export function TabActions({
         dropdownContentRenderer={menu}
         foldoutStyle={foldoutStyle}
         disabled={disabled}
+        mainButtonDisabled={selectedTargets.length === 0}
         onClick={fetchSelected}
       />
       <BranchActions

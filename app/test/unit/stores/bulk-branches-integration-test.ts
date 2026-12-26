@@ -3,6 +3,7 @@ import { it } from 'node:test'
 import { exec } from 'dugite'
 import { readFile, writeFile } from 'fs/promises'
 import { join } from 'path'
+import { UncommittedChangesStrategy } from '../../../src/models/uncommitted-changes-strategy'
 import type { Repository } from '../../../src/models/repository'
 import {
   BranchReport,
@@ -447,4 +448,226 @@ it('creates missing branches and preserves the index, unstaged edits and untrack
       )
     }
   }
+})
+
+it('leaves late edits on the source branch and saves all three file states', async t => {
+  const harness = await createAssistedCommitRunHarness(t)
+  const source = await setupEmptyRepositoryDefaultMain(t)
+  await makeCommit(source, {
+    entries: [{ path: 'file.txt', contents: 'base' }],
+  })
+  await git(source, ['branch', 'topic'])
+  const repository = await harness.register(source)
+  await harness.dispatcher.refreshRepository(repository)
+  const { branches } = await readBranchRepository(repository)
+  const topic = branches.find(branch => branch.name === 'topic')
+  assert.ok(topic)
+  await writeFile(join(repository.path, 'file.txt'), 'index')
+  await git(repository, ['add', 'file.txt'])
+  await writeFile(join(repository.path, 'file.txt'), 'worktree')
+  await writeFile(join(repository.path, 'new.txt'), 'untracked')
+  await harness.dispatcher.checkoutBranch(
+    repository,
+    topic,
+    UncommittedChangesStrategy.StashOnCurrentBranch
+  )
+  assert.equal(await git(repository, ['branch', '--show-current']), 'topic')
+  assert.equal(await git(repository, ['status', '--porcelain']), '')
+  assert.equal(await git(repository, ['show', 'stash@{0}^2:file.txt']), 'index')
+  assert.equal(
+    await git(repository, ['show', 'stash@{0}:file.txt']),
+    'worktree'
+  )
+  assert.equal(
+    await git(repository, ['show', 'stash@{0}^3:new.txt']),
+    'untracked'
+  )
+})
+
+it('rejects overlapping manual saves and releases the repository after failure', async t => {
+  const harness = await createAssistedCommitRunHarness(t)
+  const source = await setupEmptyRepositoryDefaultMain(t)
+  await makeCommit(source, {
+    entries: [{ path: 'file.txt', contents: 'base' }],
+  })
+  const repository = await harness.register(source)
+  await writeFile(join(repository.path, 'file.txt'), 'edit')
+  const save = () => harness.dispatcher.createStashForCurrentBranch(repository)
+  const results = await Promise.allSettled([save(), save()])
+  assert.equal(
+    results.filter(r => r.status === 'fulfilled' && r.value).length,
+    1
+  )
+  assert.ok(
+    results.some(
+      r =>
+        r.status === 'rejected' && /already in progress/.test(String(r.reason))
+    )
+  )
+  assert.equal(await git(repository, ['show', 'stash@{0}:file.txt']), 'edit')
+  assert.equal(await save(), false)
+})
+
+it('brings staged edits across an index conflict and retains the original stash', async t => {
+  const harness = await createAssistedCommitRunHarness(t)
+  const source = await setupEmptyRepositoryDefaultMain(t)
+  await makeCommit(source, {
+    entries: [{ path: 'file.txt', contents: 'base\n' }],
+  })
+  await git(source, ['checkout', '-b', 'topic'])
+  await makeCommit(source, {
+    entries: [{ path: 'file.txt', contents: 'target\n' }],
+  })
+  await git(source, ['checkout', 'main'])
+  const repository = await harness.register(source)
+  const { branches } = await readBranchRepository(repository)
+  const topic = branches.find(branch => branch.name === 'topic')
+  assert.ok(topic)
+  const file = join(repository.path, 'file.txt')
+  await writeFile(file, 'staged\n')
+  await git(repository, ['add', 'file.txt'])
+  await writeFile(file, 'working\n')
+  await writeFile(join(repository.path, 'new.txt'), 'untracked')
+  await assert.rejects(
+    harness.dispatcher.checkoutBranch(repository, topic, {
+      changes: 'bring',
+      source: 'main',
+      tip: await git(repository, ['rev-parse', 'HEAD']),
+    }),
+    /Resolve the conflicting files/
+  )
+  assert.equal(await git(repository, ['branch', '--show-current']), 'topic')
+  assert.match(await git(repository, ['status', '--short']), /UU file.txt/)
+  const merged = await readFile(file, 'utf8')
+  assert.match(merged, /target/)
+  assert.match(merged, /working/)
+  assert.equal(
+    await readFile(join(repository.path, 'new.txt'), 'utf8'),
+    'untracked'
+  )
+  assert.equal(
+    await git(repository, ['show', 'stash@{0}^2:file.txt']),
+    'staged'
+  )
+  assert.equal(await git(repository, ['show', 'stash@{0}:file.txt']), 'working')
+})
+
+it('shows single-branch bring conflicts in Changes and keeps the stash', async t => {
+  const harness = await createAssistedCommitRunHarness(t)
+  const source = await setupEmptyRepositoryDefaultMain(t)
+  await makeCommit(source, {
+    entries: [{ path: 'file.txt', contents: 'base\n' }],
+  })
+  await git(source, ['checkout', '-b', 'topic'])
+  await makeCommit(source, {
+    entries: [{ path: 'file.txt', contents: 'target\n' }],
+  })
+  await git(source, ['checkout', 'main'])
+  const repository = await harness.register(source)
+  const { branches } = await readBranchRepository(repository)
+  const topic = branches.find(branch => branch.name === 'topic')
+  assert.ok(topic)
+  const file = join(repository.path, 'file.txt')
+  await writeFile(file, 'staged\n')
+  await git(repository, ['add', 'file.txt'])
+  await writeFile(file, 'working\n')
+  await writeFile(join(repository.path, 'new.txt'), 'untracked')
+  await harness.dispatcher.checkoutBranch(
+    repository,
+    topic,
+    UncommittedChangesStrategy.MoveToNewBranch
+  )
+  assert.equal(await git(repository, ['branch', '--show-current']), 'topic')
+  assert.match(await git(repository, ['status', '--short']), /UU file.txt/)
+  const merged = await readFile(file, 'utf8')
+  assert.match(merged, /target/)
+  assert.match(merged, /working/)
+  assert.equal(
+    await readFile(join(repository.path, 'new.txt'), 'utf8'),
+    'untracked'
+  )
+  assert.equal(
+    await git(repository, ['show', 'stash@{0}^2:file.txt']),
+    'staged'
+  )
+  assert.equal(await git(repository, ['show', 'stash@{0}:file.txt']), 'working')
+})
+
+it('does not check out a compatible target when saving the stash fails', async t => {
+  const harness = await createAssistedCommitRunHarness(t)
+  const source = await setupEmptyRepositoryDefaultMain(t)
+  await makeCommit(source, {
+    entries: [{ path: 'file.txt', contents: 'base' }],
+  })
+  await git(source, ['branch', 'topic'])
+  const repository = await harness.register(source)
+  const { branches } = await readBranchRepository(repository)
+  const topic = branches.find(branch => branch.name === 'topic')
+  assert.ok(topic)
+  await writeFile(join(repository.path, 'file.txt'), 'staged')
+  await git(repository, ['add', 'file.txt'])
+  await writeFile(join(repository.path, 'file.txt'), 'unstaged')
+  await writeFile(join(repository.path, 'extra.txt'), 'untracked')
+  // Block just the stash ref update. Git could still check out topic.
+  const lock = join(repository.path, '.git', 'refs', 'stash.lock')
+  await writeFile(lock, 'other writer', { flag: 'wx' })
+  await assert.rejects(
+    harness.dispatcher.checkoutBranch(repository, topic, {
+      changes: 'leave',
+      source: 'main',
+      tip: await git(repository, ['rev-parse', 'HEAD']),
+    }),
+    /cannot save the current status|stash|lock/i
+  )
+  assert.equal(await git(repository, ['branch', '--show-current']), 'main')
+  assert.equal(await git(repository, ['show', ':file.txt']), 'staged')
+  assert.equal(
+    await readFile(join(repository.path, 'file.txt'), 'utf8'),
+    'unstaged'
+  )
+  assert.equal(
+    await readFile(join(repository.path, 'extra.txt'), 'utf8'),
+    'untracked'
+  )
+  assert.equal(await readFile(lock, 'utf8'), 'other writer')
+  assert.equal(await git(repository, ['stash', 'list']), '')
+})
+
+it('brings non-overlapping edits after a direct checkout would overwrite the file', async t => {
+  const harness = await createAssistedCommitRunHarness(t)
+  const source = await setupEmptyRepositoryDefaultMain(t)
+  const middle = 'unchanged\n'.repeat(12)
+  await makeCommit(source, {
+    entries: [{ path: 'file.txt', contents: 'first\n' + middle + 'last\n' }],
+  })
+  await git(source, ['checkout', '-b', 'topic'])
+  await makeCommit(source, {
+    entries: [{ path: 'file.txt', contents: 'target\n' + middle + 'last\n' }],
+  })
+  await git(source, ['checkout', 'main'])
+  const repository = await harness.register(source)
+  const { branches } = await readBranchRepository(repository)
+  const topic = branches.find(branch => branch.name === 'topic')
+  assert.ok(topic)
+  await writeFile(
+    join(repository.path, 'file.txt'),
+    'first\n' + middle + 'edit\n'
+  )
+  await writeFile(join(repository.path, 'new.txt'), 'new')
+  await harness.dispatcher.checkoutBranch(
+    repository,
+    topic,
+    UncommittedChangesStrategy.MoveToNewBranch
+  )
+  assert.equal(await git(repository, ['branch', '--show-current']), 'topic')
+  assert.equal(
+    (await readFile(join(repository.path, 'file.txt'), 'utf8')).replace(
+      /\r\n/g,
+      '\n'
+    ),
+    'target\n' + middle + 'edit\n'
+  )
+  assert.equal(await readFile(join(repository.path, 'new.txt'), 'utf8'), 'new')
+  assert.equal(await git(repository, ['diff', '--cached', '--name-only']), '')
+  assert.equal(await git(repository, ['stash', 'list']), '')
 })

@@ -154,6 +154,9 @@ export interface IToolbarDropdownProps {
   /** Whether the button is disabled. Defaults to false. */
   readonly disabled?: boolean
 
+  /** Disable the primary action while keeping the split menu accessible. */
+  readonly mainButtonDisabled?: boolean
+
   /**
    * The tab index of the button element.
    *
@@ -336,7 +339,7 @@ export class ToolbarDropdown extends React.Component<
   }
 
   private onMainButtonClick = (event: React.MouseEvent<HTMLButtonElement>) => {
-    if (this.props.disabled) {
+    if (this.props.disabled || this.props.mainButtonDisabled) {
       return
     }
     if (this.props.dropdownStyle === ToolbarDropdownStyle.MultiOption) {
@@ -505,7 +508,7 @@ export class ToolbarDropdown extends React.Component<
           onMouseEnter={this.props.onMouseEnter}
           style={this.props.style}
           iconClassName={this.props.iconClassName}
-          disabled={this.props.disabled}
+          disabled={this.props.disabled || this.props.mainButtonDisabled}
           tabIndex={this.props.tabIndex}
           progressValue={this.props.progressValue}
           role={this.props.buttonRole}

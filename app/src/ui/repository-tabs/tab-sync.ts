@@ -1,3 +1,4 @@
+import { mapBranchRepositories } from './bulk-branches/branch-service'
 import { acquireTabOperation } from './operation-lock'
 import { FetchType } from '../../models/fetch'
 import type { Repository } from '../../models/repository'
@@ -48,45 +49,37 @@ export function pullBlocker(status: IStatusResult | null): string | undefined {
   return undefined
 }
 
-// Process a snapshot in tab order. Desktop owns authentication, locking and errors.
+// Fetch concurrently, but keep pulls sequential and reports in tab order.
 export async function syncTabs(
   repositories: ReadonlyArray<Repository>,
   action: SyncAction,
   dispatcher: TabDispatcher,
   readStatus: (repo: Repository) => Promise<IStatusResult | null>,
   hasRemote: (repo: Repository) => Promise<boolean>,
-  progress: (index: number) => void
+  progress: (completed: number) => void
 ) {
-  const results = new Array<{
-    readonly path: string
-    readonly message: string
-  }>()
-  for (const [index, repo] of repositories.entries()) {
-    progress(index + 1)
-    const record = (message: string) =>
-      results.push({ path: repo.path, message })
+  let completed = 0
+  progress(completed)
+  const syncOne = async (repo: Repository) => {
+    const record = (message: string) => ({ path: repo.path, message })
     const release = acquireTabOperation(repo.path)
-    if (!release) {
-      record('Repository busy')
-      continue
-    }
     try {
+      if (!release) {
+        return record('Repository busy')
+      }
       if (repo.missing || !(await hasRemote(repo))) {
-        record(repo.missing ? 'Unavailable' : 'No remote')
-        continue
+        return record(repo.missing ? 'Unavailable' : 'No remote')
       }
       // Restored tabs may never have been selected in this session.
       await dispatcher.refreshRepository(repo)
       if (action === 'fetch') {
         await dispatcher.fetch(repo, FetchType.UserInitiatedTask)
-        record('Fetch requested')
-        continue
+        return record('Fetch requested')
       }
       const before = await readStatus(repo)
       const reason = pullBlocker(before)
       if (reason || !before) {
-        record(reason ?? 'Unavailable')
-        continue
+        return record(reason ?? 'Unavailable')
       }
       await dispatcher.fetch(repo, FetchType.UserInitiatedTask)
       const current = await readStatus(repo)
@@ -97,16 +90,14 @@ export async function syncTabs(
         before.currentBranch !== current.currentBranch ||
         before.currentUpstreamBranch !== current.currentUpstreamBranch
       ) {
-        record(blocker ?? 'Branch changed')
-        continue
+        return record(blocker ?? 'Branch changed')
       }
       if (!current.branchAheadBehind?.behind) {
-        record('No incoming commits found')
-        continue
+        return record('No incoming commits found')
       }
       await dispatcher.pull(repo)
       const after = await readStatus(repo)
-      record(
+      return record(
         after &&
           after.currentBranch === current.currentBranch &&
           after.branchAheadBehind?.behind === 0 &&
@@ -115,10 +106,20 @@ export async function syncTabs(
           : 'Check repository'
       )
     } catch {
-      record('Failed — check repository')
+      return record('Failed — check repository')
     } finally {
-      release()
+      release?.()
+      progress(++completed)
     }
+  }
+
+  if (action === 'fetch') {
+    return mapBranchRepositories(repositories, syncOne)
+  }
+
+  const results = []
+  for (const repo of repositories) {
+    results.push(await syncOne(repo))
   }
   return results
 }
