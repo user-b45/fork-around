@@ -360,7 +360,12 @@ export function buildDefaultMenuTemplate({
           : 'Show in your File Manager',
         id: 'open-working-directory',
         accelerator: 'CmdOrCtrl+Shift+F',
-        click: emit('open-working-directory'),
+        click: (item, window, event) =>
+          emit(
+            event?.triggeredByAccelerator && !__DARWIN__
+              ? 'search-changes'
+              : 'open-working-directory'
+          )(item, window, event),
       },
       {
         label: __DARWIN__

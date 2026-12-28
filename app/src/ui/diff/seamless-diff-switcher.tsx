@@ -3,7 +3,7 @@ import classNames from 'classnames'
 
 import { Repository } from '../../models/repository'
 
-import { Diff } from './index'
+import { SearchDiff } from '../changes/search-diff'
 import {
   WorkingDirectoryFileChange,
   CommittedFileChange,
@@ -385,7 +385,7 @@ export class SeamlessDiffSwitcher extends React.Component<
     return (
       <div className={className}>
         {diff !== null ? (
-          <Diff
+          <SearchDiff
             repository={repository}
             imageDiffType={imageDiffType}
             file={file}

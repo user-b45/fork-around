@@ -25,6 +25,9 @@ import { Dispatcher } from '../dispatcher'
 import { Resizable } from '../resizable'
 import { showContextualMenu } from '../../lib/menu-item'
 
+import { ChangesSearch, SearchFilter } from '../changes/advanced-search'
+import { Button } from '../lib/button'
+import { Octicon, search } from '../octicons'
 import { FileList } from './file-list'
 import { SeamlessDiffSwitcher } from '../diff/seamless-diff-switcher'
 import { getDotComAPIEndpoint } from '../../lib/api'
@@ -96,6 +99,8 @@ export class SelectedCommits extends React.Component<
   ISelectedCommitsProps,
   ISelectedCommitsState
 > {
+  public static contextType = ChangesSearch
+  public declare context: React.ContextType<typeof ChangesSearch>
   private readonly loadChangedFilesScheduler = new ThrottledScheduler(200)
 
   public constructor(props: ISelectedCommitsProps) {
@@ -110,9 +115,18 @@ export class SelectedCommits extends React.Component<
     this.props.dispatcher.changeFileSelection(this.props.repository, file)
   }
 
-  private onRowDoubleClick = (row: number) => {
+  private get visibleFiles() {
     const files = this.props.changesetData.files
-    const file = files[row]
+    const search = this.context
+    return search?.options.query
+      ? files.filter(file => search.hits.has(file.id))
+      : files
+  }
+  private openFileSearch = () => {
+    window.dispatchEvent(new Event('search-changes', { cancelable: true }))
+  }
+  private onRowDoubleClick = (row: number) => {
+    const file = this.visibleFiles[row]
 
     this.props.onOpenInExternalEditor(file.path)
   }
@@ -256,7 +270,8 @@ export class SelectedCommits extends React.Component<
       <>
         {this.renderFileHeader()}
         <FileList
-          files={files}
+          files={this.visibleFiles}
+          matchCount={this.context?.matchCount}
           onSelectedFileChanged={this.onFileSelected}
           selectedFile={this.props.selectedFile}
           availableWidth={availableWidth}
@@ -268,11 +283,26 @@ export class SelectedCommits extends React.Component<
   }
 
   private renderFileHeader() {
+    if (this.context) {
+      return (
+        <div className="commit-file-search">
+          <SearchFilter search={this.context} />
+        </div>
+      )
+    }
     const fileCount = this.props.changesetData.files.length
     const filesPlural = fileCount === 1 ? 'file' : 'files'
     return (
       <div className="file-list-header">
         {fileCount} changed {filesPlural}
+        <Button
+          className="find-commit-files"
+          ariaLabel="Search commit files"
+          tooltip="Search commit files (Ctrl+Shift+F)"
+          onClick={this.openFileSearch}
+        >
+          <Octicon symbol={search} />
+        </Button>
       </div>
     )
   }

@@ -8,6 +8,7 @@ import { TooltippedContent } from '../lib/tooltipped-content'
 import { TooltipDirection } from '../lib/tooltip'
 
 interface ICommittedFileItemProps {
+  readonly matchCount?: number
   readonly availableWidth: number
   readonly file: CommittedFileChange
   readonly focused: boolean
@@ -20,7 +21,7 @@ export class CommittedFileItem extends React.Component<ICommittedFileItemProps> 
     const fileStatus = mapStatus(status)
 
     const listItemPadding = 10 * 2
-    const statusWidth = 16
+    const statusWidth = 16 + (this.props.matchCount !== undefined ? 36 : 0)
     const filePathPadding = 5
     const availablePathWidth =
       this.props.availableWidth -
@@ -36,6 +37,9 @@ export class CommittedFileItem extends React.Component<ICommittedFileItemProps> 
           availableWidth={availablePathWidth}
           ariaHidden={true}
         />
+        {this.props.matchCount !== undefined && (
+          <span className="search-count">{this.props.matchCount}</span>
+        )}
         <TooltippedContent
           ancestorFocused={focused}
           openOnFocus={true}

@@ -67,7 +67,12 @@ import {
   stashFilesMenuItem,
 } from '../custom/stashes'
 import { AugmentedSectionFilterList } from '../lib/augmented-filter-list'
-import { IFilterListGroup, IFilterListItem } from '../lib/filter-list'
+import { ChangesSearch, SearchFilter } from './advanced-search'
+import {
+  IFilterListGroup,
+  IFilterListItem,
+  SelectionSource,
+} from '../lib/filter-list'
 import { ClickSource } from '../lib/list'
 import memoizeOne from 'memoize-one'
 import { IMatches } from '../../lib/fuzzy-find'
@@ -313,6 +318,8 @@ export class FilterChangesList extends React.Component<
   IFilterChangesListProps,
   IFilterChangesListState
 > {
+  public static contextType = ChangesSearch
+  public declare context: React.ContextType<typeof ChangesSearch>
   private filterTextBox: TextBox | undefined = undefined
   private headerRef = createObservableRef<HTMLDivElement>()
   private filterOptionsButtonRef: HTMLButtonElement | null = null
@@ -483,6 +490,7 @@ export class FilterChangesList extends React.Component<
     return (
       <ChangedFile
         file={file}
+        matchCount={this.context?.matchCount(file.id)}
         include={isPartiallyCommittableSubmodule && include ? null : include}
         key={file.id}
         onIncludeChanged={onIncludeChanged}
@@ -969,7 +977,7 @@ export class FilterChangesList extends React.Component<
         filesSelected.map(f => f.id),
         this.state.filteredItems,
         fileCount,
-        this.props.fileListFilter
+        this.effectiveFilter
       )
 
     return (
@@ -1291,7 +1299,13 @@ export class FilterChangesList extends React.Component<
     this.setState({ filteredItems: filteredSet })
   }
 
-  private onFileSelectionChanged = (items: ReadonlyArray<IChangesListItem>) => {
+  private onFileSelectionChanged = (
+    items: ReadonlyArray<IChangesListItem>,
+    source: SelectionSource
+  ) => {
+    if (this.context && source.kind === 'filter') {
+      return
+    }
     const rows = items.map(i =>
       this.props.workingDirectory.findFileIndexByID(i.change.id)
     )
@@ -1310,7 +1324,14 @@ export class FilterChangesList extends React.Component<
     this.props.dispatcher.setChangesListFilterText(this.props.repository, '')
   }
 
+  private get effectiveFilter() {
+    const filter = this.props.fileListFilter
+    return this.context
+      ? { ...filter, filterText: this.context.options.query }
+      : filter
+  }
   private showFilesToBeCommitted = () => {
+    this.context?.exit()
     this.props.dispatcher.incrementMetric(
       'adjustedFiltersForHiddenChangesCount'
     )
@@ -1389,6 +1410,9 @@ export class FilterChangesList extends React.Component<
   }
 
   private renderFilterBox = () => {
+    if (this.context) {
+      return <SearchFilter search={this.context} />
+    }
     if (!this.props.showChangesFilter) {
       return null
     }
@@ -1421,6 +1445,8 @@ export class FilterChangesList extends React.Component<
     )
   }
 
+  private matchesSearch = (item: IChangesListItem) =>
+    this.context?.hits.has(item.id) ?? false
   private applyFilters = (item: IChangesListItem) => {
     return applyFilters(
       item,
@@ -1445,7 +1471,7 @@ export class FilterChangesList extends React.Component<
             id="changes-list"
             rowHeight={RowHeight}
             filterText={
-              this.props.showChangesFilter
+              !this.context && this.props.showChangesFilter
                 ? this.props.fileListFilter.filterText
                 : ''
             }
@@ -1464,15 +1490,20 @@ export class FilterChangesList extends React.Component<
             onSelectionChanged={this.onFileSelectionChanged}
             groups={this.state.groups}
             filterMethod={
-              this.props.fileListFilter.isIncludedInCommit ||
-              this.props.fileListFilter.isNewFile ||
-              this.props.fileListFilter.isModifiedFile ||
-              this.props.fileListFilter.isDeletedFile ||
-              this.props.fileListFilter.isExcludedFromCommit
+              this.context
+                ? this.context.options.query
+                  ? this.matchesSearch
+                  : undefined
+                : this.props.fileListFilter.isIncludedInCommit ||
+                  this.props.fileListFilter.isNewFile ||
+                  this.props.fileListFilter.isModifiedFile ||
+                  this.props.fileListFilter.isDeletedFile ||
+                  this.props.fileListFilter.isExcludedFromCommit
                 ? this.applyFilters
                 : undefined
             }
             invalidationProps={{
+              matchCount: this.context?.matchCount,
               workingDirectory: workingDirectory,
               isCommitting: isCommitting,
               focusedRow: this.state.focusedRow,
@@ -1510,7 +1541,7 @@ export class FilterChangesList extends React.Component<
         filesSelected.map(f => f.id),
         this.state.filteredItems,
         files.length,
-        this.props.fileListFilter
+        this.effectiveFilter
       )
     ) {
       return null
@@ -1530,6 +1561,9 @@ export class FilterChangesList extends React.Component<
   }
 
   private renderNoChanges = () => {
+    if (this.context) {
+      return <div className="no-changes-filtered">{this.context.message}</div>
+    }
     if (!hasActiveFilters(this.props.fileListFilter)) {
       return null
     }

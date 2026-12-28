@@ -189,7 +189,9 @@ export class CompareSidebar extends React.Component<
     if (
       document.querySelector('dialog[open]') ||
       (event.target instanceof Element &&
-        event.target.closest('.side-by-side-diff'))
+        event.target.closest(
+          '.side-by-side-diff, .diff-search, .commit-file-search'
+        ))
     ) {
       return
     }

@@ -12,6 +12,10 @@ import { AheadBehindStore } from '../../../src/lib/stores/ahead-behind-store'
 import { AssistedCommitRunState } from '../../../src/models/assisted-commit-run'
 import { Commit } from '../../../src/models/commit'
 import { CommitIdentity } from '../../../src/models/commit-identity'
+import {
+  AppFileStatusKind,
+  CommittedFileChange,
+} from '../../../src/models/status'
 import { ImageDiffType } from '../../../src/models/diff'
 import { DragType } from '../../../src/models/drag-drop'
 import {
@@ -217,6 +221,44 @@ const lockedRuns: ReadonlyArray<AssistedCommitRunState> = [
   errorState('refresh'),
   errorState(null, true),
 ]
+
+it('keeps History search and compare available while searching selected commit files', async t => {
+  // The assisted commit harness suppresses window listeners during setup.
+  const listen = window.addEventListener
+  const h = await renderHistory(t)
+  t.mock.method(window, 'addEventListener', listen)
+  const sha = commits[0].sha
+  const file = new CommittedFileChange(
+    'match.txt',
+    { kind: AppFileStatusKind.Modified },
+    sha,
+    sha + '^'
+  )
+  h.stores.repositoryStateCache.update(h.repository, state => ({
+    commitSelection: {
+      ...state.commitSelection,
+      shas: [sha],
+      shasInDiff: [sha],
+      changesetData: { files: [file], linesAdded: 1, linesDeleted: 1 },
+    },
+  }))
+  h.rerender()
+  const history = () => screen.getByPlaceholderText('Search commits')
+  history()
+  fireEvent.click(screen.getByRole('button', { name: 'Search commit files' }))
+  const field = await screen.findByRole('textbox', {
+    name: 'Search commit files',
+  })
+  assert.ok(field.closest('.commit-details .commit-file-search'))
+  history()
+  screen.getByRole('group', { name: 'History modes' })
+  fireEvent.keyDown(field, { key: 'Escape' })
+  history()
+  fireEvent.keyDown(window, { key: 'f', ctrlKey: true, shiftKey: true })
+  fireEvent.click(screen.getByRole('button', { name: 'Close search' }))
+  history()
+  screen.getByRole('group', { name: 'History modes' })
+})
 
 describe('assisted history action locks', () => {
   for (const state of lockedRuns) {

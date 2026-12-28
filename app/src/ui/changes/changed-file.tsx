@@ -11,6 +11,7 @@ import { AriaLiveContainer } from '../accessibility/aria-live-container'
 import { IMatches } from '../../lib/fuzzy-find'
 
 interface IChangedFileProps {
+  readonly matchCount?: number
   readonly file: WorkingDirectoryFileChange
   readonly include: boolean | null
   readonly availableWidth: number
@@ -59,7 +60,7 @@ export class ChangedFile extends React.Component<IChangedFileProps, {}> {
 
     const listItemPadding = 10 * 2
     const checkboxWidth = 20
-    const statusWidth = 16
+    const statusWidth = 16 + (this.props.matchCount !== undefined ? 36 : 0)
     const filePadding = 5
 
     const availablePathWidth =
@@ -106,6 +107,9 @@ export class ChangedFile extends React.Component<IChangedFileProps, {}> {
           matches={matches}
         />
 
+        {this.props.matchCount !== undefined && (
+          <span className="search-count">{this.props.matchCount}</span>
+        )}
         <AriaLiveContainer message={pathScreenReaderMessage} />
         <TooltippedContent
           ancestorFocused={focused}

@@ -6,6 +6,7 @@ import { ClickSource, List } from '../lib/list'
 import { CommittedFileItem } from './committed-file-item'
 
 interface IFileListProps {
+  readonly matchCount?: (id: string) => number | undefined
   readonly files: ReadonlyArray<CommittedFileChange>
   readonly selectedRows?: ReadonlyArray<number>
   readonly onSelectionChanged?: (rows: ReadonlyArray<number>) => void
@@ -44,6 +45,7 @@ export class FileList extends React.Component<IFileListProps, IFileListState> {
     return (
       <CommittedFileItem
         file={this.props.files[row]}
+        matchCount={this.props.matchCount?.(this.props.files[row].id)}
         availableWidth={this.props.availableWidth}
         focused={this.state.focusedRow === row}
       />
@@ -81,14 +83,19 @@ export class FileList extends React.Component<IFileListProps, IFileListState> {
           onSelectionChanged={this.props.onSelectionChanged}
           selectedRows={this.props.selectedRows ?? this.selectedRowsForFile()}
           onSelectedRowChanged={
-            this.props.onSelectionChanged ? undefined : this.onSelectedRowChanged
+            this.props.onSelectionChanged
+              ? undefined
+              : this.onSelectedRowChanged
           }
           onRowDoubleClick={this.props.onRowDoubleClick}
           onRowContextMenu={this.onRowContextMenu}
           onRowKeyboardFocus={this.onRowFocus}
           onRowBlur={this.onRowBlur}
           getRowAriaLabel={this.getFileAriaLabel}
-          invalidationProps={{ focusedRow: this.state.focusedRow }}
+          invalidationProps={{
+            focusedRow: this.state.focusedRow,
+            matchCount: this.props.matchCount,
+          }}
         />
       </div>
     )

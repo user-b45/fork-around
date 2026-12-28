@@ -66,6 +66,46 @@ upstream behavior with independent implementations.
 - **Documentation:** this file and
   [upstream-sync.md](docs/forkaround/upstream-sync.md).
 
+## Changes, commit and local diff search
+
+- `app/src/ui/repository.tsx` mounts the repository-keyed provider in
+  `ui/changes/advanced-search.tsx`. Keep the provider around both the sidebar
+  and the diff. Only explicit navigation calls the file selection dispatcher.
+  Query and option state live in memory. The normal filter remains in the store.
+- The menu accelerator and `ui/app.tsx` route Ctrl+Shift+F to Changes or
+  the selected History changeset. Keep the folder menu click and the
+  accelerator fallback when neither search is available.
+  Check `filter-changes-list.tsx`, `changed-file.tsx` and
+  `styles/ui/changes/_changes-list.scss` when updating the sidebar.
+- `ui/changes/search-service.ts` reads HEAD, the working tree and mixed
+  changes in the index. The cache relies on fresh file status objects from
+  status refreshes and shared status objects from `withSelection`.
+  `script/bundle.ts` ships `search-worker.ts` as `changes-search.js`.
+- History uses the selected changeset's files and their commit and parent
+  revisions. Never substitute the current branch or working copy. Keep the
+  filtered list and double-click handler in `ui/history/selected-commits.tsx`
+  on the same visible file order. Keep commit-file search above the selected
+  commit's files, separate from History search and branch comparison.
+  Commit queries reset with the selection.
+- `ui/diff/seamless-diff-switcher.tsx` mounts `ui/changes/search-diff.tsx`.
+  `ui/diff/use-diff-search.ts` owns the local popup and its cursor. It reuses
+  file matches until a local edit, then runs the same worker independently.
+  `ui/changes/search-controls.tsx` shares the field and options. History and
+  search use `styles/mixins/_search-button-group.scss` for grouped buttons.
+- Keep index-only and context-only previews read-only. The highlighter flags
+  truncated contents so search can load the rest on demand.
+  `ui/diff/changes-search.ts` maps source lines onto
+  rows in `side-by-side-diff.tsx`. Never cache virtual row numbers across
+  expansion, collapse or layout changes.
+
+Run `npm test -- app/test/unit/changes-search-test.ts app/test/unit/ui/changes-search-test.tsx app/test/unit/filter-changes-logic-test.ts app/test/unit/text-diff-expansion-test.ts app/test/unit/ui/side-by-side-diff-row-test.tsx`.
+With Node 26, add `--no-experimental-webstorage` after the npm separator
+if the test process shadows JSDOM storage. For a manual check, search for a
+line outside the initial hunk, expand it, collapse it and press Enter. Check
+both layouts and switch repositories. Use Ctrl+F to edit the local query,
+then Escape to close only that popup. In History, select an older commit
+and confirm that the magnifier searches its changed files.
+
 ## Feature-level verification
 
 - [Stashes](app/src/ui/custom/stashes/README.md): Git safety, repository

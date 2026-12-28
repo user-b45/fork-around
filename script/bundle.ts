@@ -158,7 +158,10 @@ export function getBundleOptions(): ReadonlyArray<BuildOptions> {
     ),
     {
       ...common,
-      entryPoints: { highlighter: 'app/src/highlighter/index.ts' },
+      entryPoints: {
+        'changes-search': 'app/src/ui/changes/search-worker.ts',
+        highlighter: 'app/src/highlighter/index.ts',
+      },
       platform: 'browser',
       format: 'iife',
       define: { ...define, __PROCESS_KIND__: JSON.stringify('highlighter') },

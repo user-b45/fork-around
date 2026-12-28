@@ -14,7 +14,7 @@ import {
   highlightContents,
   IFileContents,
 } from './syntax-highlighting'
-import { ITokens, ILineTokens, IToken } from '../../lib/highlighter/types'
+import { ITokens, ILineTokens } from '../../lib/highlighter/types'
 import {
   assertNever,
   assertNonNullable,
@@ -37,6 +37,13 @@ import {
   SideBySideDiffRow,
 } from './side-by-side-diff-row'
 import memoize from 'memoize-one'
+import { DiffSearchContext } from './use-diff-search'
+import {
+  indexMatches,
+  lineAt,
+  lineHighlights,
+  revealMatch,
+} from './changes-search'
 import {
   findInteractiveOriginalDiffRange,
   DiffRangeType,
@@ -60,7 +67,6 @@ import {
 } from './diff-helpers'
 import { showContextualMenu } from '../../lib/menu-item'
 import { getTokens } from './get-tokens'
-import { DiffSearchInput } from './diff-search-input'
 import {
   expandTextDiffHunk,
   DiffExpansionKind,
@@ -69,7 +75,6 @@ import {
 import { IMenuItem } from '../../lib/menu-item'
 import { DiffContentsWarning } from './diff-contents-warning'
 import { findDOMNode } from 'react-dom'
-import escapeRegExp from 'lodash/escapeRegExp'
 import ReactDOM from 'react-dom'
 import { AriaLiveContainer } from '../accessibility/aria-live-container'
 
@@ -84,8 +89,6 @@ export interface ISelection {
 
   readonly isSelected: boolean
 }
-
-type SearchDirection = 'next' | 'previous'
 
 type ModifiedLine = { line: DiffLine; diffLineNumber: number }
 
@@ -205,14 +208,6 @@ interface ISideBySideDiffState {
    */
   readonly hoveredHunk?: number
 
-  readonly isSearching: boolean
-
-  readonly searchQuery?: string
-
-  readonly searchResults?: SearchResults
-
-  readonly selectedSearchResult: number | undefined
-
   readonly ariaLiveMessage: string
 
   /** This tracks the last expanded hunk index so that we can refocus the expander after rerender */
@@ -231,8 +226,13 @@ export class SideBySideDiff extends React.Component<
   ISideBySideDiffProps,
   ISideBySideDiffState
 > {
+  public static contextType = DiffSearchContext
   private virtualListRef = React.createRef<List>()
   private diffContainer: HTMLDivElement | null = null
+
+  public declare context: React.ContextType<typeof DiffSearchContext>
+  private readonly indexed = memoize(indexMatches)
+  private lastTarget?: object
 
   /** Diff to restore when "Collapse all expanded lines" option is used */
   private diffToRestore: ITextDiff | null = null
@@ -265,22 +265,56 @@ export class SideBySideDiff extends React.Component<
 
     this.state = {
       diff: props.diff,
-      isSearching: false,
-      selectedSearchResult: undefined,
       selectingTextInRow: 'before',
       lastExpandedHunk: null,
       ariaLiveMessage: '',
     }
   }
 
+  private revealTarget() {
+    const target = this.context?.current
+    if (
+      !target ||
+      target.side === 'path' ||
+      this.lastTarget === this.context?.cursor
+    ) {
+      if (!target) {
+        this.lastTarget = undefined
+      }
+      return
+    }
+    const contents = this.props.fileContents
+    if (this.context?.revealHidden && contents && this.canExpandDiff()) {
+      const expanded = revealMatch(
+        this.state.diff,
+        target,
+        contents.newContents
+      )
+      if (expanded) {
+        this.diffToRestore ??= this.state.diff
+        this.setState({ diff: expanded })
+        return
+      }
+    }
+    const row = this.getCurrentDiffRows().findIndex(
+      r => lineAt(r, target.side === 'before') === target.line
+    )
+    if (row >= 0) {
+      const cursor = this.context?.cursor
+      this.lastTarget = cursor
+      // AutoSizer may not have measured a newly opened file yet.
+      window.requestAnimationFrame(() => {
+        if (this.lastTarget === cursor) {
+          this.virtualListRef.current?.scrollToRow(row)
+        }
+      })
+    }
+  }
+
   public componentDidMount() {
+    this.context?.setExpandedDiff(this.state.diff)
+    this.revealTarget()
     this.initDiffSyntaxMode()
-
-    window.addEventListener('keydown', this.onWindowKeyDown)
-
-    // Listen for the custom event find-text (see app.tsx)
-    // and trigger the search plugin if we see it.
-    document.addEventListener('find-text', this.showSearch)
 
     document.addEventListener('cut', this.onCutOrCopy)
     document.addEventListener('copy', this.onCutOrCopy)
@@ -413,9 +447,7 @@ export class SideBySideDiff extends React.Component<
   }
 
   public componentWillUnmount() {
-    window.removeEventListener('keydown', this.onWindowKeyDown)
     document.removeEventListener('mouseup', this.onEndSelection)
-    document.removeEventListener('find-text', this.showSearch)
     document.removeEventListener(
       'selectionchange',
       this.onDocumentSelectionChange
@@ -428,6 +460,9 @@ export class SideBySideDiff extends React.Component<
     prevProps: ISideBySideDiffProps,
     prevState: ISideBySideDiffState
   ) {
+    if (this.state.diff !== prevState.diff) {
+      this.context?.setExpandedDiff(this.state.diff)
+    }
     if (
       !highlightParametersEqual(this.props, prevProps, this.state, prevState)
     ) {
@@ -466,6 +501,11 @@ export class SideBySideDiff extends React.Component<
       this.rowSelectableGroupStaticDataCache.clear()
     }
 
+    if (textDiffEquals(this.props.diff, prevProps.diff)) {
+      this.revealTarget()
+    } else {
+      this.lastTarget = undefined
+    }
     if (this.state.lastExpandedHunk !== prevState.lastExpandedHunk) {
       this.focusAfterLastExpandedHunkChange()
     }
@@ -590,7 +630,7 @@ export class SideBySideDiff extends React.Component<
   }
 
   public render() {
-    const { diff, ariaLiveMessage, isSearching } = this.state
+    const { diff, ariaLiveMessage } = this.state
 
     const rows = this.getCurrentDiffRows()
     const containerClassName = classNames('side-by-side-diff-container', {
@@ -614,12 +654,6 @@ export class SideBySideDiff extends React.Component<
         onKeyDown={this.onKeyDown}
       >
         <DiffContentsWarning diff={diff} />
-        {isSearching && (
-          <DiffSearchInput
-            onSearch={this.onSearch}
-            onClose={this.onSearchCancel}
-          />
-        )}
         <div
           className="side-by-side-diff cm-s-default"
           ref={this.onDiffContainerRef}
@@ -643,9 +677,7 @@ export class SideBySideDiff extends React.Component<
                 // The following properties are passed to the list
                 // to make sure that it gets re-rendered when any of
                 // them change.
-                isSearching={isSearching}
-                selectedSearchResult={this.state.selectedSearchResult}
-                searchQuery={this.state.searchQuery}
+                diffSearch={this.context}
                 showSideBySideDiff={this.props.showSideBySideDiff}
                 beforeTokens={this.state.beforeTokens}
                 afterTokens={this.state.afterTokens}
@@ -1002,6 +1034,7 @@ export class SideBySideDiff extends React.Component<
     const tokens = await highlightContents(contents, tabSize, lineFilters)
 
     if (
+      this.diffContainer === null ||
       !highlightParametersEqual(
         this.props,
         propsSnapshot,
@@ -1125,33 +1158,16 @@ export class SideBySideDiff extends React.Component<
   }
 
   private getSearchTokens(row: number, column: DiffColumn) {
-    const { searchResults: searchTokens, selectedSearchResult } = this.state
-
-    if (searchTokens === undefined) {
-      return undefined
+    const search = this.context
+    if (search?.hits.length) {
+      return lineHighlights(
+        this.getCurrentDiffRows()[row],
+        column === DiffColumn.Before,
+        this.indexed(search.hits),
+        search.current
+      )
     }
-
-    const lineTokens = searchTokens.getLineTokens(row, column)
-
-    if (lineTokens === undefined) {
-      return undefined
-    }
-
-    if (lineTokens !== undefined && selectedSearchResult !== undefined) {
-      const selected = searchTokens.get(selectedSearchResult)
-
-      if (row === selected?.row && column === selected.column) {
-        if (lineTokens[selected.offset] !== undefined) {
-          const selectedToken = {
-            [selected.offset]: { length: selected.length, token: 'selected' },
-          }
-
-          return [lineTokens, selectedToken]
-        }
-      }
-    }
-
-    return [lineTokens]
+    return undefined
   }
 
   private getDiffLineNumber(
@@ -1220,12 +1236,11 @@ export class SideBySideDiff extends React.Component<
   private onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const modifiers = event.altKey || event.metaKey || event.shiftKey
     const { ctrlKey, key } = event
-    const { isSearching } = this.state
 
     // On macOS the Cmd+A works only selects the text in the diff but on Windows
     // it selects text outside of the diff as well so we capture it here and
     // explicitly only select the contents of the diff.
-    if (!__DARWIN__ && key === 'a' && ctrlKey && !modifiers && !isSearching) {
+    if (!__DARWIN__ && key === 'a' && ctrlKey && !modifiers) {
       this.onSelectAll(event)
     }
   }
@@ -1606,118 +1621,6 @@ export class SideBySideDiff extends React.Component<
     this.props.onDiscardChanges(this.props.diff, newSelection)
   }
 
-  private onWindowKeyDown = (event: KeyboardEvent) => {
-    if (event.defaultPrevented) {
-      return
-    }
-
-    const isCmdOrCtrl = __DARWIN__
-      ? event.metaKey && !event.ctrlKey
-      : event.ctrlKey
-
-    if (isCmdOrCtrl && !event.shiftKey && !event.altKey && event.key === 'f') {
-      event.preventDefault()
-      this.showSearch()
-    }
-  }
-
-  private showSearch = () => {
-    if (!this.state.isSearching) {
-      this.resetSearch(true)
-    }
-  }
-
-  private onSearch = (searchQuery: string, direction: SearchDirection) => {
-    const { searchResults } = this.state
-
-    if (searchQuery?.trim() === '') {
-      this.resetSearch(true, 'No results')
-    } else if (searchQuery === this.state.searchQuery && searchResults) {
-      this.continueSearch(searchResults, direction)
-    } else {
-      this.startSearch(searchQuery, direction)
-    }
-  }
-
-  private startSearch = (searchQuery: string, direction: SearchDirection) => {
-    const searchResults = calcSearchTokens(
-      this.state.diff,
-      this.props.showSideBySideDiff,
-      searchQuery,
-      this.canExpandDiff()
-    )
-
-    if (searchResults === undefined || searchResults.length === 0) {
-      this.resetSearch(true, `No results for "${searchQuery}"`)
-    } else {
-      const ariaLiveMessage = `Result 1 of ${searchResults.length} for "${searchQuery}"`
-
-      this.scrollToSearchResult(0)
-
-      this.ariaLiveChangeSignal = !this.ariaLiveChangeSignal
-
-      this.setState({
-        searchQuery,
-        searchResults,
-        selectedSearchResult: 0,
-        ariaLiveMessage,
-      })
-    }
-  }
-
-  private continueSearch = (
-    searchResults: SearchResults,
-    direction: SearchDirection
-  ) => {
-    const { searchQuery } = this.state
-    let { selectedSearchResult = 0 } = this.state
-
-    const delta = direction === 'next' ? 1 : -1
-
-    // https://web.archive.org/web/20090717035140if_/javascript.about.com/od/problemsolving/a/modulobug.htm
-    selectedSearchResult =
-      (selectedSearchResult + delta + searchResults.length) %
-      searchResults.length
-
-    const ariaLiveMessage = `Result ${selectedSearchResult + 1} of ${
-      searchResults.length
-    } for "${searchQuery}"`
-
-    this.scrollToSearchResult(selectedSearchResult)
-
-    this.ariaLiveChangeSignal = !this.ariaLiveChangeSignal
-    this.setState({
-      searchResults,
-      selectedSearchResult,
-      ariaLiveMessage,
-    })
-  }
-
-  private onSearchCancel = () => {
-    this.resetSearch(false)
-  }
-
-  private scrollToSearchResult = (index: number) => {
-    const { searchResults } = this.state
-
-    const scrollToRow = searchResults?.get(index)?.row
-
-    if (scrollToRow !== undefined) {
-      this.virtualListRef.current?.scrollToRow(scrollToRow)
-    }
-  }
-
-  private resetSearch(isSearching: boolean, searchLiveMessage: string = '') {
-    this.ariaLiveChangeSignal = !this.ariaLiveChangeSignal
-    this.setState({
-      selectedSearchResult: undefined,
-      searchQuery: undefined,
-      searchResults: undefined,
-      ariaLiveMessage: searchLiveMessage,
-      isSearching,
-    })
-  }
-
   /** Expand a selected hunk. */
   private expandHunk(hunk: DiffHunk, kind: DiffExpansionKind) {
     const contents = this.props.fileContents
@@ -2008,103 +1911,6 @@ function getDataFromLine(
     diffLineNumber: line.originalLineNumber,
     noNewLineIndicator: line.noTrailingNewLine,
     tokens,
-  }
-}
-
-/**
- * Helper class that lets us index search results both by their row
- * and column for fast lookup durig the render phase but also by their
- * relative order (index) allowing us to efficiently perform backwards search.
- */
-class SearchResults {
-  private readonly lookup = new Map<string, ILineTokens>()
-  private readonly hits = new Array<[number, DiffColumn, number, number]>()
-
-  private getKey(row: number, column: DiffColumn) {
-    return `${row}.${column}`
-  }
-
-  public add(row: number, column: DiffColumn, offset: number, length: number) {
-    const key = this.getKey(row, column)
-    const existing = this.lookup.get(key)
-    const token: IToken = { length, token: 'search-result' }
-
-    if (existing !== undefined) {
-      existing[offset] = token
-    } else {
-      this.lookup.set(key, { [offset]: token })
-    }
-
-    this.hits.push([row, column, offset, length])
-  }
-
-  public get length() {
-    return this.hits.length
-  }
-
-  public get(index: number) {
-    const hit = this.hits[index]
-    return hit === undefined
-      ? undefined
-      : { row: hit[0], column: hit[1], offset: hit[2], length: hit[3] }
-  }
-
-  public getLineTokens(row: number, column: DiffColumn) {
-    return this.lookup.get(this.getKey(row, column))
-  }
-}
-
-function calcSearchTokens(
-  diff: ITextDiff,
-  showSideBySideDiffs: boolean,
-  searchQuery: string,
-  enableDiffExpansion: boolean
-): SearchResults | undefined {
-  if (searchQuery.length === 0) {
-    return undefined
-  }
-
-  const hits = new SearchResults()
-  const searchRe = new RegExp(escapeRegExp(searchQuery), 'gi')
-  const rows = getDiffRows(diff, showSideBySideDiffs, enableDiffExpansion)
-
-  for (const [rowNumber, row] of rows.entries()) {
-    if (row.type === DiffRowType.Hunk) {
-      continue
-    }
-
-    for (const column of enumerateColumnContents(row, showSideBySideDiffs)) {
-      for (const match of column.content.matchAll(searchRe)) {
-        if (match.index !== undefined) {
-          hits.add(rowNumber, column.type, match.index, match[0].length)
-        }
-      }
-    }
-  }
-
-  return hits
-}
-
-function* enumerateColumnContents(
-  row: SimplifiedDiffRow,
-  showSideBySideDiffs: boolean
-): IterableIterator<{ type: DiffColumn; content: string }> {
-  if (row.type === DiffRowType.Hunk) {
-    yield { type: DiffColumn.Before, content: row.content }
-  } else if (row.type === DiffRowType.Added) {
-    yield { type: DiffColumn.After, content: row.data.content }
-  } else if (row.type === DiffRowType.Deleted) {
-    yield { type: DiffColumn.Before, content: row.data.content }
-  } else if (row.type === DiffRowType.Context) {
-    yield { type: DiffColumn.Before, content: row.content }
-    if (showSideBySideDiffs) {
-      yield { type: DiffColumn.After, content: row.content }
-    }
-  } else if (row.type === DiffRowType.Modified) {
-    yield { type: DiffColumn.Before, content: row.beforeData.content }
-    yield { type: DiffColumn.After, content: row.afterData.content }
-  } else {
-    assertNever(row, `Unknown row type ${row}`)
   }
 }
 

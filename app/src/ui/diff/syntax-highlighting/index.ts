@@ -38,6 +38,8 @@ export interface IFileContents {
   readonly oldContents: ReadonlyArray<string>
   readonly newContents: ReadonlyArray<string>
   readonly canBeExpanded: boolean
+  /** The highlighter only requests a prefix. Search can load the full versions on demand. */
+  readonly truncated?: boolean
 }
 
 interface IFileTokens {
@@ -121,6 +123,9 @@ export async function getFileContents(
 
   return {
     file,
+    truncated:
+      (oldContents?.length ?? 0) >= MaxHighlightContentLength - 1 ||
+      (newContents?.length ?? 0) >= MaxHighlightContentLength - 1,
     oldContents: oldContents?.toString('utf8').split(/\r?\n/) ?? [],
     newContents: newContents?.toString('utf8').split(/\r?\n/) ?? [],
     canBeExpanded:

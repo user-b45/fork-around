@@ -1,0 +1,137 @@
+.search-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(45%);
+  align-items: center;
+
+  .search-field {
+    min-width: 0;
+    position: relative;
+    display: flex;
+    margin-bottom: var(--spacing-half);
+
+    > .octicon {
+      position: absolute;
+      --icon-offset: calc((var(--text-field-height) - var(--font-size)) / 2);
+      top: var(--icon-offset);
+      left: var(--icon-offset);
+      width: var(--font-size);
+      height: var(--font-size);
+      color: var(--text-secondary-color);
+      pointer-events: none;
+    }
+    .close-search {
+      position: absolute;
+      top: 0;
+      right: 0;
+      height: var(--text-field-height);
+      width: var(--text-field-height);
+      color: var(--text-secondary-color);
+      padding: 0;
+      border: none;
+      background: transparent;
+      &:hover {
+        color: var(--text-color);
+      }
+    }
+    .filter-list-filter-field {
+      min-width: 0;
+    }
+    textarea.search-query {
+      field-sizing: content;
+      width: 100%;
+      min-height: var(--text-field-height);
+      max-height: 9em;
+      line-height: 1.4;
+      padding-inline: var(--text-field-height);
+      padding-block: max(0px, calc((var(--text-field-height) - 1lh - 2px) / 2));
+      overflow-y: auto;
+    }
+  }
+  .search-controls {
+    grid-column: 1 / -1;
+    container-type: inline-size;
+    display: flex;
+    justify-content: space-between;
+    gap: var(--spacing-half);
+
+    .search-button-group .button-component {
+      flex: none;
+      width: min(14cqi, 46px);
+    }
+  }
+  [role='status'] {
+    margin: 0 0 var(--spacing-half) var(--spacing-half);
+    overflow-wrap: anywhere;
+    color: var(--text-secondary-color);
+    font-size: var(--font-size-sm);
+    font-variant-numeric: tabular-nums;
+  }
+  .search-hint {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    margin: var(--spacing-half) 0 0;
+  }
+}
+.file-list .search-count {
+  margin: 0 var(--spacing-half);
+  font-variant-numeric: tabular-nums;
+}
+
+.commit-details {
+  .commit-file-search {
+    background: var(--box-alt-background-color);
+    padding: var(--spacing);
+    border-bottom: var(--base-border);
+    border-right: var(--base-border);
+
+    .search-panel {
+      row-gap: calc(var(--spacing-half) + var(--spacing-third));
+    }
+
+    .search-field,
+    [role='status'] {
+      margin-bottom: 0;
+    }
+
+    .search-hint {
+      @extend .sr-only;
+    }
+
+    .search-controls {
+      gap: var(--spacing);
+
+      .search-button-group {
+        flex: 1;
+        min-width: 0;
+
+        .button-component {
+          flex: 1;
+          width: auto;
+          min-width: 0;
+
+          &[aria-pressed='true'] {
+            background: var(--button-background);
+            color: var(--button-text-color);
+          }
+        }
+
+        .octicon {
+          width: 14px;
+          height: 14px;
+        }
+      }
+    }
+  }
+  .file-list-header {
+    position: relative;
+    .find-commit-files {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      right: var(--spacing-half);
+      padding: 0 var(--spacing-half);
+      border: none;
+      background: transparent;
+    }
+  }
+}

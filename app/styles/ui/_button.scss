@@ -1,4 +1,14 @@
 @import '../mixins';
+@import '../mixins/search-button-group';
+
+.search-button-group {
+  @include search-button-group;
+  flex-shrink: 0;
+
+  .button-component {
+    min-width: var(--button-height);
+  }
+}
 
 .button-component {
   @include ellipsis;

@@ -505,6 +505,15 @@ export class App extends React.Component<IAppProps, IAppState> {
         return this.stashAllChanges()
       case 'show-preferences':
         return this.props.dispatcher.showPopup({ type: PopupType.Preferences })
+      case 'search-changes':
+        if (
+          !window.dispatchEvent(
+            new Event('search-changes', { cancelable: true })
+          )
+        ) {
+          return
+        }
+        return this.openCurrentRepositoryWorkingDirectory()
       case 'open-working-directory':
         return this.openCurrentRepositoryWorkingDirectory()
       case 'update-branch-with-contribution-target-branch':

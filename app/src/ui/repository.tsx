@@ -3,6 +3,7 @@ import { Repository } from '../models/repository'
 import { Commit, CommitOneLine } from '../models/commit'
 import { TipState } from '../models/tip'
 import { UiView } from './ui-view'
+import { SearchProvider } from './changes/advanced-search'
 import { Changes, ChangesSidebar } from './changes'
 import { NoChanges } from './changes/no-changes'
 import { MultipleSelection } from './changes/multiple-selection'
@@ -516,33 +517,55 @@ export class RepositoryView extends React.Component<
     )
 
     return (
-      <SelectedCommits
+      <SearchProvider
+        key={shasInDiff.join(',')}
         repository={this.props.repository}
-        dispatcher={this.props.dispatcher}
-        selectedCommits={selectedCommits}
-        shasInDiff={shasInDiff}
-        isContiguous={isContiguous}
-        localCommitSHAs={localCommitSHAs}
-        changesetData={changesetData}
-        selectedFile={file}
-        currentDiff={diff}
-        emoji={this.props.emoji}
-        commitSummaryWidth={this.props.commitSummaryWidth}
-        selectedDiffType={this.props.imageDiffType}
-        externalEditorLabel={this.props.externalEditorLabel}
-        onOpenInExternalEditor={this.props.onOpenInExternalEditor}
-        onViewCommitOnGitHub={this.props.onViewCommitOnGitHub}
-        hideWhitespaceInDiff={this.props.hideWhitespaceInHistoryDiff}
-        showSideBySideDiff={this.props.showSideBySideDiff}
-        onOpenSubmodule={this.onOpenSubmodule}
-        onChangeImageDiffType={this.onChangeImageDiffType}
-        onDiffOptionsOpened={this.onDiffOptionsOpened}
-        showDragOverlay={showDragOverlay}
-        accounts={this.props.accounts}
-      />
+        status={changesetData}
+        hideWhitespace={this.props.hideWhitespaceInHistoryDiff}
+        enabled={
+          changesetData.files.length > 0 &&
+          selectedCommits.length > 0 &&
+          (selectedCommits.length === 1 || isContiguous)
+        }
+        blocked={this.props.isShowingModal || this.props.isShowingFoldout}
+        select={this.selectCommitSearchFile}
+      >
+        <SelectedCommits
+          repository={this.props.repository}
+          dispatcher={this.props.dispatcher}
+          selectedCommits={selectedCommits}
+          shasInDiff={shasInDiff}
+          isContiguous={isContiguous}
+          localCommitSHAs={localCommitSHAs}
+          changesetData={changesetData}
+          selectedFile={file}
+          currentDiff={diff}
+          emoji={this.props.emoji}
+          commitSummaryWidth={this.props.commitSummaryWidth}
+          selectedDiffType={this.props.imageDiffType}
+          externalEditorLabel={this.props.externalEditorLabel}
+          onOpenInExternalEditor={this.props.onOpenInExternalEditor}
+          onViewCommitOnGitHub={this.props.onViewCommitOnGitHub}
+          hideWhitespaceInDiff={this.props.hideWhitespaceInHistoryDiff}
+          showSideBySideDiff={this.props.showSideBySideDiff}
+          onOpenSubmodule={this.onOpenSubmodule}
+          onChangeImageDiffType={this.onChangeImageDiffType}
+          onDiffOptionsOpened={this.onDiffOptionsOpened}
+          showDragOverlay={showDragOverlay}
+          accounts={this.props.accounts}
+        />
+      </SearchProvider>
     )
   }
 
+  private selectCommitSearchFile = (index: number) => {
+    const { state, dispatcher, repository } = this.props
+    const { changesetData, file } = state.commitSelection
+    const next = changesetData.files[index]
+    if (next && next.id !== file?.id) {
+      dispatcher.changeFileSelection(repository, next)
+    }
+  }
   private onDiffOptionsOpened = () => {
     this.props.dispatcher.incrementMetric('diffOptionsViewedCount')
   }
@@ -664,13 +687,38 @@ export class RepositoryView extends React.Component<
   public render() {
     return (
       <UiView id="repository">
-        {this.renderSidebar()}
-        {this.renderContent()}
+        <SearchProvider
+          key={this.props.repository.id}
+          repository={this.props.repository}
+          status={this.props.state.changesState.workingDirectory}
+          hideWhitespace={this.props.hideWhitespaceInChangesDiff}
+          enabled={
+            this.props.state.selectedSection === RepositorySectionTab.Changes
+          }
+          blocked={this.props.isShowingModal || this.props.isShowingFoldout}
+          select={this.selectSearchFile}
+        >
+          {this.renderSidebar()}
+          {this.renderContent()}
+        </SearchProvider>
         {this.maybeRenderTutorialPanel()}
       </UiView>
     )
   }
 
+  private selectSearchFile = (index: number) => {
+    const { repository, state, dispatcher } = this.props
+    const { selection, workingDirectory } = state.changesState
+    const file = workingDirectory.files[index]
+    if (
+      selection.kind !== ChangesSelectionKind.Stash &&
+      selection.selectedFileIDs.length === 1 &&
+      selection.selectedFileIDs[0] === file.id
+    ) {
+      return
+    }
+    dispatcher.selectWorkingDirectoryFiles(repository, [file])
+  }
   private onRevertCommit = (commit: Commit) => {
     this.props.dispatcher.revertCommit(this.props.repository, commit)
   }
