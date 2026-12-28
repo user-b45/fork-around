@@ -1,0 +1,76 @@
+---
+description: ForkAround coding conventions
+globs: ["app/src/**/*.ts", "app/src/**/*.tsx"]
+alwaysApply: false
+---
+
+# ForkAround Development Guidelines
+
+## General Rules
+
+- Reuse existing components and services.
+- Avoid unnecessary abstractions.
+- Preserve existing application behavior.
+- Follow existing TypeScript conventions.
+
+## Architecture
+
+| Layer | Responsibility |
+|---|---|
+| UI | Rendering and user interactions |
+| Store | Application state |
+| Dispatcher | Action coordination |
+| Git Service | Git operations |
+
+## TypeScript Example
+
+```typescript
+interface UserSettings {
+  fontSize: number
+  wordWrap: boolean
+}
+
+const defaultSettings: UserSettings = {
+  fontSize: 13,
+  wordWrap: false,
+}
+```
+
+## Theme Configuration
+
+```json
+{
+  "theme": "dark",
+  "diff": {
+    "fontSize": 14,
+    "wordWrap": true
+  }
+}
+```
+
+## Important
+
+> Always reuse existing CSS variables instead of hardcoding colors.
+
+**Required:** Maintain backward compatibility.
+
+*Recommended:* Keep changes modular.
+
+~~Create a separate state management framework.~~
+
+## Implementation Checklist
+
+- [x] Review existing architecture
+- [x] Identify reusable components
+- [ ] Implement configuration loader
+- [ ] Add validation
+- [ ] Test persistence
+
+---
+
+## References
+
+- [TypeScript Documentation](https://www.typescriptlang.org/docs/)
+- [Electron Documentation](https://www.electronjs.org/docs/latest)
+
+Use `user.json` for customization and `theme.json` for colors.
