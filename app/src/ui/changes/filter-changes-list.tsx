@@ -1446,7 +1446,7 @@ export class FilterChangesList extends React.Component<
   }
 
   private matchesSearch = (item: IChangesListItem) =>
-    this.context?.hits.has(item.id) ?? false
+    this.context?.includesFile(item.id) ?? false
   private applyFilters = (item: IChangesListItem) => {
     return applyFilters(
       item,

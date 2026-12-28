@@ -311,11 +311,15 @@ it('counts expanded matches and updates the total when navigation reveals more',
       status={workingDirectory}
       enabled={true}
       blocked={false}
-      select={noop}
+      select={() => assert.fail('Cannot navigate to a hidden file')}
     >
       <Filter />
       <ChangesSearch.Consumer>
-        {search => <span>File hits {search?.matchCount(file.id)}</span>}
+        {search =>
+          search?.includesFile(file.id) && (
+            <span>File hits {search.matchCount(file.id)}</span>
+          )
+        }
       </ChangesSearch.Consumer>
       {selected && (
         <SearchDiff
@@ -339,11 +343,12 @@ it('counts expanded matches and updates the total when navigation reveals more',
   fireEvent.keyDown(window, { key: 'f', ctrlKey: true, shiftKey: true })
   const field = screen.getByRole('textbox', { name: 'Search changes' })
   fireEvent.change(field, { target: { value: 'hidden above' } })
-  await screen.findByText('File hits 0')
-  screen.getByText('0 matches')
+  await screen.findByText('No matches')
+  assert.ok(!screen.queryByText('File hits 0'))
+  fireEvent.keyDown(field, { key: 'Enter' })
   view.rerender(tab(true))
   await screen.findByText('0 visible matches')
-  screen.getByText('File hits 0')
+  assert.ok(!screen.queryByText('File hits 0'))
   fireEvent.keyDown(screen.getByRole('textbox', { name: 'Find in file' }), {
     key: 'Enter',
   })

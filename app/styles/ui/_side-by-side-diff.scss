@@ -533,15 +533,16 @@
 
 .seamless-diff-switcher .diff-search {
   position: absolute;
-  top: 0;
+  top: var(--spacing-half);
   right: var(--spacing);
   z-index: var(--popup-z-index);
   width: 340px;
   max-width: calc(100% - var(--spacing-double));
+  max-height: calc(100% - var(--spacing));
+  overflow: auto;
   padding: var(--spacing-half);
   border: var(--base-border);
-  border-top: 0;
-  border-radius: 0 0 var(--border-radius) var(--border-radius);
+  border-radius: var(--border-radius);
   box-shadow: var(--base-box-shadow);
   background: var(--background-color);
 }

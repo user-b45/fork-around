@@ -10,7 +10,8 @@
   button {
     position: relative;
 
-    & + button::before {
+    // The selected fill already separates its neighbors.
+    &:not([aria-pressed='true']) + button:not([aria-pressed='true'])::before {
       content: '';
       position: absolute;
       left: 0;
@@ -31,9 +32,10 @@
       outline-offset: -2px;
     }
 
-    &[aria-pressed='true'] {
-      background-color: var(--box-selected-active-background-color);
-      color: var(--box-selected-active-text-color);
+    &[aria-pressed='true'],
+    &[aria-pressed='true']:hover {
+      background-color: var(--button-background);
+      color: var(--button-text-color);
     }
   }
 }

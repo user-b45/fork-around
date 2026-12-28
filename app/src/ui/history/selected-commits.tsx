@@ -119,7 +119,7 @@ export class SelectedCommits extends React.Component<
     const files = this.props.changesetData.files
     const search = this.context
     return search?.options.query
-      ? files.filter(file => search.hits.has(file.id))
+      ? files.filter(file => search.includesFile(file.id))
       : files
   }
   private openFileSearch = () => {

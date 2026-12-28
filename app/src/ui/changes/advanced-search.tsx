@@ -34,6 +34,7 @@ interface IExpandedCount {
 interface ISearch extends IResults, ISearchControls {
   readonly setExpandedCount: (value?: IExpandedCount) => void
   readonly matchCount: (id: string) => number | undefined
+  readonly includesFile: (id: string) => boolean
   readonly committed: boolean
   readonly exit: () => void
   readonly cursor?: { readonly index: number }
@@ -199,7 +200,14 @@ export function SearchProvider({
     }
   }, [active, source])
 
-  const entries = React.useMemo(() => Array.from(results.hits), [results.hits])
+  const includesFile = React.useCallback(
+    (id: string) => (matchCount(id) ?? 0) > 0,
+    [matchCount]
+  )
+  const entries = React.useMemo(
+    () => Array.from(results.hits).filter(([id]) => includesFile(id)),
+    [results.hits, includesFile]
+  )
   // Navigation can reveal collapsed hits. The displayed total follows the badges.
   const navigable = entries.reduce((n, [, matches]) => n + matches.length, 0)
   const total = entries.reduce((n, [id]) => n + (matchCount(id) ?? 0), 0)
@@ -245,6 +253,7 @@ export function SearchProvider({
     ? {
         ...results,
         matchCount,
+        includesFile,
         setExpandedCount,
         committed,
         cursor,
