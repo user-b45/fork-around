@@ -5,6 +5,15 @@ and [development instructions](.github/copilot-instructions.md).
 These instructions supplement those guides; they do not change contribution
 eligibility or merge requirements.
 
+## Keep changes and verification focused
+
+Limit edits to the requested work. Run only the smallest relevant checks
+after related edits are complete. For documentation or comment-only changes,
+review the diff. Avoid repeating checks unless the affected code changes.
+Run broader suites only when explicitly requested, required by the project,
+or justified by the scope of the change or a failure. Keep test output and
+summaries brief to conserve tokens.
+
 ## Preparing team-authored pull requests
 
 Before preparing or updating a team-authored PR, use the
