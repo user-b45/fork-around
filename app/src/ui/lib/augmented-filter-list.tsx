@@ -228,6 +228,7 @@ interface IAugmentedSectionFilterListProps<T extends IFilterListItem> {
    * in this filter list (not needed yet)
    */
   readonly selectionMode?: 'single' | 'multi'
+  readonly dragSelect?: boolean
 }
 
 interface IAugmentedSectionFilterListState<T extends IFilterListItem> {
@@ -488,6 +489,7 @@ export class AugmentedSectionFilterList<
           onScroll={this.props.onScroll}
           setScrollTop={this.props.setScrollTop}
           selectionMode={this.props.selectionMode}
+          dragSelect={this.props.dragSelect}
           getSectionAriaLabel={this.getSectionAriaLabel}
         />
       )

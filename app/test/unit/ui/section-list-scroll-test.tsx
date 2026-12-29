@@ -4,7 +4,7 @@ import * as React from 'react'
 
 import { SectionList } from '../../../src/ui/lib/list/section-list'
 import { RowIndexPath } from '../../../src/ui/lib/list/list-row-index-path'
-import { render, waitFor } from '../../helpers/ui/render'
+import { fireEvent, render, waitFor } from '../../helpers/ui/render'
 
 const LIST_HEIGHT = 360
 const LIST_WIDTH = 365
@@ -139,6 +139,73 @@ describe('SectionList scrolling', () => {
         'auto',
         'a per-section grid was left independently scrollable (overflow-y: auto)'
       )
+    }
+  })
+})
+
+describe('SectionList drag selection', () => {
+  function Files() {
+    const [rows, select] = React.useState<ReadonlyArray<RowIndexPath>>([])
+    return (
+      <SectionList
+        rowCount={[4]}
+        rowHeight={ROW_HEIGHT}
+        selectionMode="multi"
+        dragSelect={true}
+        selectedRows={rows}
+        onSelectionChanged={next => select(next)}
+        rowRenderer={({ row }) => (
+          <div>
+            <input type="checkbox" />
+            file {row}
+          </div>
+        )}
+      />
+    )
+  }
+
+  it('extends and shrinks a range in both directions and retains it on release', async () => {
+    const view = render(<Files />)
+    const file = (i: number) => view.getByText('file ' + i)
+    await waitFor(() => assert.ok(file(3)))
+    const selected = () =>
+      Array.from(
+        view.container.querySelectorAll('[aria-selected="true"]'),
+        el => el.textContent
+      )
+    fireEvent.mouseDown(file(1), { button: 0 })
+    fireEvent.mouseOver(file(3), { buttons: 1 })
+    assert.deepEqual(selected(), ['file 1', 'file 2', 'file 3'])
+    fireEvent.mouseOver(file(0), { buttons: 1 })
+    fireEvent.mouseUp(file(0))
+    assert.deepEqual(selected(), ['file 0', 'file 1'])
+    fireEvent.mouseOver(file(2), { buttons: 1 })
+    assert.deepEqual(selected(), ['file 0', 'file 1'])
+    fireEvent.mouseDown(file(1))
+    fireEvent.mouseUp(file(1))
+    assert.deepEqual(selected(), ['file 1'])
+  })
+
+  it('ignores checkbox drags and cancels on blur or release outside the list', async () => {
+    const view = render(<Files />)
+    const first = await view.findByText('file 0')
+    const last = view.getByText('file 3')
+    for (const end of ['checkbox', 'blur', 'release']) {
+      fireEvent.mouseDown(
+        end === 'checkbox' ? first.querySelector('input')! : first
+      )
+      if (end === 'blur') {
+        fireEvent.blur(window)
+      }
+      if (end === 'release') {
+        fireEvent.mouseUp(document.body)
+      }
+      fireEvent.mouseOver(last, { buttons: 1 })
+      assert.equal(
+        view.container.querySelectorAll('[aria-selected="true"]').length,
+        1
+      )
+      fireEvent.mouseUp(last)
     }
   })
 })

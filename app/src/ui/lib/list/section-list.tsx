@@ -204,6 +204,7 @@ interface ISectionListProps {
    *             onSelectionChanged(rows: number[])
    */
   readonly selectionMode?: 'single' | 'range' | 'multi'
+  readonly dragSelect?: boolean
 
   /**
    * This function will be called when the selection changes as a result of a
@@ -441,6 +442,7 @@ export class SectionList extends React.Component<
   private list: HTMLDivElement | null = null
   private rootGrid: Grid | null = null
   private grids = new Map<number, Grid>()
+  private dragSelection?: { anchor: RowIndexPath; moved: boolean }
   private readonly resizeObserver: ResizeObserver | null = null
   private updateSizeTimeoutId: NodeJS.Immediate | null = null
 
@@ -1072,6 +1074,10 @@ export class SectionList extends React.Component<
         prevProps.rowCount
       )
 
+      if (!hasEqualRowCount) {
+        this.endDragSelection()
+      }
+
       // A non-exhaustive set of checks to see if our current update has already
       // triggered a re-render of the Grid. In order to do this perfectly we'd
       // have to do a shallow compare on all the props we pass to Grid but
@@ -1125,6 +1131,7 @@ export class SectionList extends React.Component<
   }
 
   public componentWillUnmount() {
+    this.endDragSelection()
     if (this.updateSizeTimeoutId !== null) {
       clearImmediate(this.updateSizeTimeoutId)
       this.updateSizeTimeoutId = null
@@ -1255,6 +1262,9 @@ export class SectionList extends React.Component<
           onRowDoubleClick={this.onRowDoubleClick}
           onRowKeyDown={this.onRowKeyDown}
           onRowMouseDown={this.onRowMouseDown}
+          onRowMouseEnter={
+            this.props.dragSelect ? this.onRowMouseEnter : undefined
+          }
           onRowMouseUp={this.onRowMouseUp}
           onRowFocus={this.onRowFocus}
           onRowKeyboardFocus={this.onRowKeyboardFocus}
@@ -1561,11 +1571,64 @@ export class SectionList extends React.Component<
     this.rootGrid?.recomputeGridSize()
   }
 
+  private endDragSelection = () => {
+    if (!this.dragSelection) {
+      return
+    }
+    this.dragSelection = undefined
+    window.removeEventListener('mouseup', this.endDragSelection)
+    window.removeEventListener('blur', this.endDragSelection)
+  }
+
+  private onRowMouseEnter = (
+    row: RowIndexPath,
+    event: React.MouseEvent<HTMLDivElement>
+  ) => {
+    const drag = this.dragSelection
+    if (!drag) {
+      return
+    }
+    if (event.buttons !== 1) {
+      this.endDragSelection()
+      return
+    }
+    if (
+      !this.canSelectRow(row) ||
+      (!drag.moved && rowIndexPathEquals(row, drag.anchor))
+    ) {
+      return
+    }
+
+    drag.moved = true
+    const rows = createSelectionBetween(drag.anchor, row, this.props.rowCount)
+    this.props.onSelectionChanged?.(rows.filter(this.canSelectRow), {
+      kind: 'mouseclick',
+      event,
+    })
+  }
+
   private onRowMouseDown = (
     row: RowIndexPath,
     event: React.MouseEvent<any>
   ) => {
+    this.endDragSelection()
     if (this.canSelectRow(row)) {
+      if (
+        this.props.dragSelect &&
+        this.props.selectionMode === 'multi' &&
+        event.button === 0 &&
+        !event.shiftKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        event.target instanceof Element &&
+        !event.target.closest('input, button, label, a, .checkbox-component')
+      ) {
+        this.dragSelection = { anchor: row, moved: false }
+        window.addEventListener('mouseup', this.endDragSelection)
+        window.addEventListener('blur', this.endDragSelection)
+      }
+
       if (this.props.onRowMouseDown) {
         this.props.onRowMouseDown(row, event)
       }
@@ -1667,6 +1730,12 @@ export class SectionList extends React.Component<
   }
 
   private onRowMouseUp = (row: RowIndexPath, event: React.MouseEvent<any>) => {
+    // A completed drag must not collapse back to the released row.
+    if (this.dragSelection?.moved) {
+      this.endDragSelection()
+      return
+    }
+
     if (!this.canSelectRow(row)) {
       return
     }

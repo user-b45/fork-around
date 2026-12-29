@@ -11,6 +11,14 @@ import { AriaLiveContainer } from '../accessibility/aria-live-container'
 import { IMatches } from '../../lib/fuzzy-find'
 
 interface IChangedFileProps {
+  readonly onCheckboxDown: (
+    file: WorkingDirectoryFileChange,
+    include: boolean
+  ) => void
+  readonly onFileEnter: (
+    file: WorkingDirectoryFileChange,
+    buttons: number
+  ) => void
   readonly matchCount?: number
   readonly file: WorkingDirectoryFileChange
   readonly include: boolean | null
@@ -82,7 +90,25 @@ export class ChangedFile extends React.Component<IChangedFileProps, {}> {
     )} ${includedText}`
 
     return (
-      <div className="file">
+      <div
+        className="file"
+        onMouseDown={event => {
+          const target = event.target
+          if (
+            !disableSelection &&
+            event.button === 0 &&
+            !event.ctrlKey &&
+            !event.shiftKey &&
+            !event.metaKey &&
+            !event.altKey &&
+            target instanceof HTMLInputElement
+          ) {
+            event.stopPropagation()
+            this.props.onCheckboxDown(file, !target.checked)
+          }
+        }}
+        onMouseEnter={event => this.props.onFileEnter(file, event.buttons)}
+      >
         <TooltippedContent
           tooltip={checkboxTooltip}
           direction={TooltipDirection.EAST}

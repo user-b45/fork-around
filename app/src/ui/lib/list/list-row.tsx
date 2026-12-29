@@ -45,6 +45,11 @@ interface IListRowProps {
     e: React.MouseEvent<any>
   ) => void
 
+  readonly onRowMouseEnter?: (
+    index: RowIndexPath,
+    e: React.MouseEvent<HTMLDivElement>
+  ) => void
+
   /** callback to fire when the row receives a mouseup event */
   readonly onRowMouseUp: (index: RowIndexPath, e: React.MouseEvent<any>) => void
 
@@ -190,6 +195,10 @@ export class ListRow extends React.Component<IListRowProps, {}> {
     this.props.onRowMouseDown(this.props.rowIndex, e)
   }
 
+  private onRowMouseEnter = (e: React.MouseEvent<HTMLDivElement>) => {
+    this.props.onRowMouseEnter?.(this.props.rowIndex, e)
+  }
+
   private onRowMouseUp = (e: React.MouseEvent<HTMLDivElement>) => {
     this.props.onRowMouseUp(this.props.rowIndex, e)
   }
@@ -293,6 +302,7 @@ export class ListRow extends React.Component<IListRowProps, {}> {
         tabIndex={tabIndex}
         ref={this.onRowRef}
         onMouseDown={this.onRowMouseDown}
+        onMouseEnter={this.props.onRowMouseEnter && this.onRowMouseEnter}
         onMouseUp={this.onRowMouseUp}
         onClick={this.onRowClick}
         onDoubleClick={this.onRowDoubleClick}

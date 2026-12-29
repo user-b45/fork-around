@@ -267,6 +267,15 @@ interface IFilterChangesListProps {
   ) => void
 }
 
+function cannotCommitSubmodule(file: WorkingDirectoryFileChange) {
+  const { status } = file
+  return (
+    status.submoduleStatus !== undefined &&
+    status.kind === AppFileStatusKind.Modified &&
+    !status.submoduleStatus.commitChanged
+  )
+}
+
 interface IFilterChangesListState {
   readonly filteredItems: Map<string, IChangesListItem>
   readonly selectedItems: ReadonlyArray<IChangesListItem>
@@ -442,6 +451,64 @@ export class FilterChangesList extends React.Component<
     this.props.onIncludeChanged(filteredItemPaths, include)
   }
 
+  private checkboxDrag?: { last: string; include: boolean }
+
+  private onCheckboxDown = (
+    file: WorkingDirectoryFileChange,
+    include: boolean
+  ) => {
+    this.checkboxDrag = { last: file.id, include }
+    window.addEventListener('mouseup', this.endCheckboxDrag)
+    window.addEventListener('blur', this.endCheckboxDrag)
+  }
+
+  private endCheckboxDrag = () => {
+    this.checkboxDrag = undefined
+    window.removeEventListener('mouseup', this.endCheckboxDrag)
+    window.removeEventListener('blur', this.endCheckboxDrag)
+  }
+
+  public componentWillUnmount() {
+    this.endCheckboxDrag()
+  }
+
+  private onFileEnter = (file: WorkingDirectoryFileChange, buttons: number) => {
+    const drag = this.checkboxDrag
+    if (!drag) {
+      return
+    }
+    if (
+      buttons !== 1 ||
+      this.isSelectionDisabled ||
+      this.props.rebaseConflictState !== null
+    ) {
+      this.endCheckboxDrag()
+      return
+    }
+
+    // Leave single clicks to the native checkbox. Include skipped rows on fast drags.
+    if (drag.last === file.id) {
+      return
+    }
+    const ids = Array.from(this.state.filteredItems.keys())
+    const start = ids.indexOf(drag.last)
+    const end = ids.indexOf(file.id)
+    if (start === -1 || end === -1) {
+      this.endCheckboxDrag()
+      return
+    }
+    drag.last = file.id
+    const range = new Set(
+      ids.slice(Math.min(start, end), Math.max(start, end) + 1)
+    )
+    const files = this.props.workingDirectory.files.filter(
+      change => range.has(change.id) && !cannotCommitSubmodule(change)
+    )
+    if (files.length > 0) {
+      this.props.onIncludeChanged(files, drag.include)
+    }
+  }
+
   private renderChangedFile = (
     changeListItem: IChangesListItem,
     matches: IMatches
@@ -452,10 +519,7 @@ export class FilterChangesList extends React.Component<
     const selection = file.selection.getSelectionType()
     const { submoduleStatus } = file.status
 
-    const isUncommittableSubmodule =
-      submoduleStatus !== undefined &&
-      file.status.kind === AppFileStatusKind.Modified &&
-      !submoduleStatus.commitChanged
+    const isUncommittableSubmodule = cannotCommitSubmodule(file)
 
     const isPartiallyCommittableSubmodule =
       submoduleStatus !== undefined &&
@@ -494,6 +558,8 @@ export class FilterChangesList extends React.Component<
         include={isPartiallyCommittableSubmodule && include ? null : include}
         key={file.id}
         onIncludeChanged={onIncludeChanged}
+        onCheckboxDown={this.onCheckboxDown}
+        onFileEnter={this.onFileEnter}
         availableWidth={availableWidth}
         disableSelection={disableSelection}
         checkboxTooltip={checkboxTooltip}
@@ -1481,6 +1547,7 @@ export class FilterChangesList extends React.Component<
             onFilterListResultsChanged={this.onFilterListResultsChanged}
             selectedItems={this.state.selectedItems}
             selectionMode="multi"
+            dragSelect={true}
             renderItem={this.renderChangedFile}
             onItemClick={this.onChangedFileClick}
             onItemDoubleClick={this.onChangedFileDoubleClick}
