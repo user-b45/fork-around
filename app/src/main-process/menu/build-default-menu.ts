@@ -611,6 +611,18 @@ export function buildDefaultMenuTemplate({
     })
   }
 
+  template.push({
+    label: __DARWIN__ ? 'ForkAround' : 'Fork&Around',
+    id: 'forkaround',
+    submenu: [
+      {
+        label: "What's New",
+        id: 'whats-new',
+        click: emit('show-whats-new'),
+      },
+    ],
+  })
+
   ensureItemIds(template)
 
   return template

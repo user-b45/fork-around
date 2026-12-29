@@ -160,3 +160,14 @@ upstream file is modified or an integration is removed.
   read-only assisted-commit reconciliation wrapper was inappropriate.
 - Fork-owned branch dialog and theme styles: use the native confirmation
   button group in the footer and group refresh/retry with repository results.
+
+### Feature showcase dialog
+
+- `app/src/main-process/menu/build-default-menu.ts` and `menu-event.ts`: register
+  the ForkAround > What's New command using the existing menu-event IPC.
+- `app/src/models/popup.ts` and `app/src/ui/app.tsx`: mount the showcase via
+  Desktop's regular popup stack; no startup trigger or new navigation.
+- `app/styles/ui/_dialog.scss`: import the scoped showcase layout. The feature
+  metadata and dialog live in `app/src/ui/custom/whats-new/`. Screenshots can
+  be added under `app/static/common/forkaround/whats-new/` and referenced by
+  filename in the metadata; unavailable images display a labeled placeholder.

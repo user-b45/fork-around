@@ -210,6 +210,18 @@ describe('main-process menu', () => {
       askForConfirmationOnRepositoryRemoval: false,
     }
 
+    it('offers the feature showcase in a dedicated ForkAround menu', () => {
+      const template = buildDefaultMenuTemplate(baseParams)
+      const forkAround = template[template.length - 1]
+      assert.equal(forkAround.id, 'forkaround')
+      assert.equal(forkAround.label?.replace('&', ''), 'ForkAround')
+      assert.ok(Array.isArray(forkAround.submenu))
+      const entries = forkAround.submenu.filter(item => item.id === 'whats-new')
+      assert.equal(entries.length, 1)
+      assert.equal(entries[0].label, "What's New")
+      assert.equal(typeof entries[0].click, 'function')
+    })
+
     it('provides Copilot handoff without replacing the editor command', () => {
       const template = buildDefaultMenuTemplate(baseParams)
       const repository = template.find(item => item.id === 'repository')

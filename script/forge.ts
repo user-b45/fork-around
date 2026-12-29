@@ -1,4 +1,4 @@
-import { access, mkdir, rm, writeFile } from 'fs/promises'
+import { access, cp, mkdir, rm, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { getProductName } from '../app/package-info'
 import appPackage from '../app/package.json'
@@ -88,6 +88,12 @@ async function main() {
   config.hooks = {
     preStart: async () => {
       if (process.env.NODE_ENV !== 'production') {
+        // Reused development builds skip the static asset copy during packaging.
+        await cp(
+          join(__dirname, '../app/static/common/forkaround'),
+          join(appRoot, 'static/forkaround'),
+          { recursive: true }
+        )
         dispose = await bundle(true, appRoot)
       }
     },

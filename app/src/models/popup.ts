@@ -44,6 +44,7 @@ export enum PopupType {
   CloneRepository = 'CloneRepository',
   CreateBranch = 'CreateBranch',
   ForkAroundBulkBranches = 'ForkAroundBulkBranches',
+  ForkAroundWhatsNew = 'ForkAroundWhatsNew',
   SignIn = 'SignIn',
   About = 'About',
   InstallGit = 'InstallGit',
@@ -222,6 +223,7 @@ export type PopupDetail =
     }
   | { type: PopupType.SignIn }
   | { type: PopupType.About }
+  | { type: PopupType.ForkAroundWhatsNew }
   | { type: PopupType.InstallGit; path: string }
   | { type: PopupType.PublishRepository; repository: Repository }
   | { type: PopupType.Acknowledgements }

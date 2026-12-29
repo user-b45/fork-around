@@ -96,6 +96,7 @@ import { InstallGit } from './install-git'
 import { EditorError } from './editor'
 import { CopilotAppNotFoundDialog } from './copilot-app/copilot-app-not-found-dialog'
 import { About } from './about'
+import { WhatsNewDialog } from './custom/whats-new/whats-new-dialog'
 import { Publish } from './publish-repository'
 import { Acknowledgements } from './acknowledgements'
 import { UntrustedCertificate } from './untrusted-certificate'
@@ -548,6 +549,10 @@ export class App extends React.Component<IAppProps, IAppState> {
         return this.showCloneRepo()
       case 'show-about':
         return this.showAbout()
+      case 'show-whats-new':
+        return this.props.dispatcher.showPopup({
+          type: PopupType.ForkAroundWhatsNew,
+        })
       case 'go-to-commit-message':
         return this.goToCommitMessage()
       case 'open-pull-request':
@@ -2034,6 +2039,13 @@ export class App extends React.Component<IAppProps, IAppState> {
             key="confirm-delete-copilot-byok-provider"
             provider={popup.provider}
             onConfirm={this.onConfirmDeleteCopilotBYOKProvider}
+            onDismissed={onPopupDismissedFn}
+          />
+        )
+      case PopupType.ForkAroundWhatsNew:
+        return (
+          <WhatsNewDialog
+            key="forkaround-whats-new"
             onDismissed={onPopupDismissedFn}
           />
         )
