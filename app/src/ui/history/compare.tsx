@@ -341,7 +341,7 @@ export class CompareSidebar extends React.Component<
                 ? octicons.gitBranch
                 : octicons.gitCompare
             }
-            displayClearButton={true}
+            displayClearButton={!searching}
             placeholder={placeholder}
             value={searching ? query : filterText}
             onRef={this.onTextBoxRef}
