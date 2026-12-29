@@ -287,10 +287,42 @@ describe('ForkAround multi-stash Git operations', () => {
     )
   })
 
-  it('refuses mixed staged deletions and selected unstaged changes without modifying either', async t => {
+  it('uses a whole-tree stash when all selected paths include a staged rename, unstaged and untracked files', async t => {
     const repository = await setup(t)
     await runGit(repository, ['mv', 'one.txt', 'renamed.txt'])
     await writeFile(join(repository.path, 'two.txt'), 'unstaged\n')
+    await writeFile(join(repository.path, 'new.txt'), 'untracked\n')
+    const status = await getStatusOrThrow(repository)
+    assert(
+      await createManualStash(repository, {
+        message: 'all selected',
+        includeUntracked: true,
+        paths: stashPaths(status.workingDirectory.files),
+      })
+    )
+    assert.equal(await runGit(repository, ['status', '--porcelain']), '')
+    const { entries } = await getStashes(repository)
+    assert.equal(entries.length, 1)
+    assert(await popStashEntry(repository, entries[0].stashSha))
+    assert.equal(
+      await runGit(repository, ['diff', '--cached', '--name-status', '-M']),
+      'R100\tone.txt\trenamed.txt'
+    )
+    assert.equal(
+      await readFile(join(repository.path, 'two.txt'), 'utf8'),
+      'unstaged\n'
+    )
+    assert.equal(
+      await readFile(join(repository.path, 'new.txt'), 'utf8'),
+      'untracked\n'
+    )
+  })
+
+  it('refuses partial mixed selections with staged deletions without modifying any files', async t => {
+    const repository = await setup(t)
+    await runGit(repository, ['mv', 'one.txt', 'renamed.txt'])
+    await writeFile(join(repository.path, 'two.txt'), 'unstaged\n')
+    await writeFile(join(repository.path, 'unchecked.txt'), 'unchecked\n')
     const before = await runGit(repository, ['status', '--porcelain'])
     await assert.rejects(
       createManualStash(repository, {
@@ -309,6 +341,61 @@ describe('ForkAround multi-stash Git operations', () => {
     assert.equal(
       await readFile(join(repository.path, 'renamed.txt'), 'utf8'),
       'original\n'
+    )
+  })
+
+  it('rejects a stale selection before creating a stash', async t => {
+    const repository = await setup(t)
+    await writeFile(join(repository.path, 'two.txt'), 'new edit\n')
+    const before = await runGit(repository, ['status', '--porcelain'])
+    await assert.rejects(
+      createManualStash(repository, {
+        message: '',
+        includeUntracked: true,
+        paths: ['one.txt', 'two.txt'],
+      }),
+      /selected files changed/
+    )
+    assert.equal(await runGit(repository, ['status', '--porcelain']), before)
+    assert.equal((await getStashes(repository)).entries.length, 0)
+  })
+
+  it('surfaces a locked index without removing the lock or working changes', async t => {
+    const repository = await setup(t)
+    const file = join(repository.path, 'one.txt')
+    const lock = join(repository.path, '.git', 'index.lock')
+    await writeFile(file, 'edited\n')
+    await writeFile(lock, 'another operation owns this lock')
+    await assert.rejects(
+      createManualStash(repository, { message: '', includeUntracked: true }),
+      /index|lock/i
+    )
+    assert.equal(
+      await readFile(lock, 'utf8'),
+      'another operation owns this lock'
+    )
+    assert.equal(await readFile(file, 'utf8'), 'edited\n')
+  })
+
+  it('does not expand a selected tracked stash to unchecked untracked files', async t => {
+    const repository = await setup(t)
+    await runGit(repository, ['mv', 'one.txt', 'renamed.txt'])
+    await writeFile(join(repository.path, 'two.txt'), 'unstaged\n')
+    await writeFile(join(repository.path, 'unchecked.txt'), 'unchecked\n')
+    assert(
+      await createManualStash(repository, {
+        message: '',
+        includeUntracked: false,
+        paths: ['one.txt', 'renamed.txt', 'two.txt'],
+      })
+    )
+    assert.equal(
+      await runGit(repository, ['status', '--porcelain']),
+      '?? unchecked.txt'
+    )
+    assert.equal(
+      await readFile(join(repository.path, 'unchecked.txt'), 'utf8'),
+      'unchecked\n'
     )
   })
 

@@ -273,7 +273,9 @@ export class PushPullButton extends React.Component<
 
   private push = () => {
     this.closeDropdown()
-    this.props.dispatcher.push(this.props.repository)
+    this.props.dispatcher
+      .push(this.props.repository)
+      .catch(error => this.props.dispatcher.postError(error))
   }
 
   /**
@@ -353,16 +355,17 @@ export class PushPullButton extends React.Component<
 
   private pull = () => {
     this.closeDropdown()
-    this.props.dispatcher.pull(this.props.repository)
+    this.props.dispatcher
+      .pull(this.props.repository)
+      .catch(error => this.props.dispatcher.postError(error))
   }
 
   private fetch = () => {
     this.closeDropdown()
 
-    this.props.dispatcher.fetch(
-      this.props.repository,
-      FetchType.UserInitiatedTask
-    )
+    this.props.dispatcher
+      .fetch(this.props.repository, FetchType.UserInitiatedTask)
+      .catch(error => this.props.dispatcher.postError(error))
   }
 
   /**

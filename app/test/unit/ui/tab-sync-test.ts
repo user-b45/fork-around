@@ -61,7 +61,7 @@ describe('Open tab actions', () => {
     assert.deepStrictEqual(calls, ['fetch one', 'fetch three'])
     assert.deepStrictEqual(
       results.map(r => r.message),
-      ['Failed — check repository', 'No remote', 'Fetch requested']
+      ['Failed: offline', 'No remote', 'Fetch requested']
     )
   })
 
@@ -71,7 +71,9 @@ describe('Open tab actions', () => {
     let peak = 0
     const progress: number[] = []
     const results = await syncTabs(
-      targets, 'fetch', {
+      targets,
+      'fetch',
+      {
         ...mockDispatcher([]),
         fetch: async () => {
           active++
@@ -80,11 +82,16 @@ describe('Open tab actions', () => {
           active--
         },
       },
-      async () => null, async () => true, count => progress.push(count)
+      async () => null,
+      async () => true,
+      count => progress.push(count)
     )
     assert.equal(peak, 3)
     assert.deepEqual(progress, [0, 1, 2, 3, 4])
-    assert.deepEqual(results.map(r => r.path), targets.map(r => r.path))
+    assert.deepEqual(
+      results.map(r => r.path),
+      targets.map(r => r.path)
+    )
   })
 
   it('skips dirty tabs and rechecks for divergence before pulling', async () => {

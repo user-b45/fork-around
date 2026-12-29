@@ -147,6 +147,8 @@ export class StashAndSwitchBranch extends React.Component<
           UncommittedChangesStrategy.MoveToNewBranch
         )
       }
+    } catch (error) {
+      await dispatcher.postError(error)
     } finally {
       timer.done()
       this.setState({ isStashingChanges: false }, () => {

@@ -17,6 +17,7 @@ export type TabDispatcher = Pick<
       | 'openShell'
       | 'checkoutBranch'
       | 'createBranch'
+      | 'postError'
     >
   >
 export type SyncAction = 'fetch' | 'pull'
@@ -105,8 +106,12 @@ export async function syncTabs(
           ? 'Updated'
           : 'Check repository'
       )
-    } catch {
-      return record('Failed — check repository')
+    } catch (error) {
+      return record(
+        error instanceof Error
+          ? `Failed: ${error.message}`
+          : 'Failed — check repository'
+      )
     } finally {
       release?.()
       progress(++completed)

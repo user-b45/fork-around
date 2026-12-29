@@ -37,6 +37,8 @@ export function showRepositoryTabMenu(
     }
     try {
       await action()
+    } catch (error) {
+      await dispatcher?.postError?.(error)
     } finally {
       release()
       notifyBranchStateChanged()

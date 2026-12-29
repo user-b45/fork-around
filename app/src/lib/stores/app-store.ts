@@ -824,9 +824,12 @@ export class AppStore extends TypedBaseStore<IAppState> {
    */
   private readonly movingWorktrees = new Set<string>()
 
-  // The assisted-commit fence allows ordinary mutations to overlap. Keep a
-  // stash transaction exclusive through checkout, restore and refresh.
-  private readonly activeStashOrCheckout = new Set<string>()
+  // The assisted-commit fence tracks ordinary mutations but does not serialize
+  // them. Share admission between checkout, stash and network transactions.
+  private readonly activeCheckoutStashOrNetwork = new Map<
+    string,
+    'checkout or stash' | 'push, pull or fetch'
+  >()
 
   private repositoryAccountPromptQueue: Promise<void> = Promise.resolve()
 
@@ -4721,12 +4724,19 @@ export class AppStore extends TypedBaseStore<IAppState> {
       const isBackgroundTask = true
       const gitStore = this.gitStoreCache.get(repo)
 
-      await this.withPushPullFetch(repo, () =>
-        gitStore.fetch(isBackgroundTask, progress =>
-          this.updatePushPullFetchProgress(repo, progress)
-        )
+      await this.withPushPullFetch(
+        repo,
+        async () => {
+          try {
+            await gitStore.fetch(isBackgroundTask, progress =>
+              this.updatePushPullFetchProgress(repo, progress)
+            )
+          } finally {
+            this.updatePushPullFetchProgress(repo, null)
+          }
+        },
+        true
       )
-      this.updatePushPullFetchProgress(repo, null)
 
       return gitStore.aheadBehind
     })
@@ -5264,19 +5274,18 @@ export class AppStore extends TypedBaseStore<IAppState> {
   ) {
     const path = await canonicalMutationPath(repository.path)
     const key = __WIN32__ ? path.toLowerCase() : path
-    if (this.activeStashOrCheckout.has(key)) {
-      throw new Error(
-        'A stash or checkout is already in progress for this repository.'
-      )
+    const active = this.activeCheckoutStashOrNetwork.get(key)
+    if (active !== undefined) {
+      throw new Error(`A ${active} is already in progress for this repository.`)
     }
-    this.activeStashOrCheckout.add(key)
+    this.activeCheckoutStashOrNetwork.set(key, 'checkout or stash')
     try {
       return await this.withAssistedCommitMutationResources(
         repository,
         operation
       )
     } finally {
-      this.activeStashOrCheckout.delete(key)
+      this.activeCheckoutStashOrNetwork.delete(key)
     }
   }
 
@@ -5678,16 +5687,20 @@ export class AppStore extends TypedBaseStore<IAppState> {
         repository.path,
         'mutation',
         async () => {
-          const created = await this.gitStoreCache
-            .get(repository)
-            .performFailableOperation(() =>
-              createManualStash(repository, options)
-            )
-          if (created) {
-            this.statsStore.increment('stashCreatedOnCurrentBranchCount')
+          try {
+            const created = await this.gitStoreCache
+              .get(repository)
+              .performFailableOperation(() =>
+                createManualStash(repository, options)
+              )
+            if (created) {
+              this.statsStore.increment('stashCreatedOnCurrentBranchCount')
+            }
+            return created === true
+          } finally {
+            // Even a failed stash can write refs or alter working files.
+            await this._refreshRepository(repository)
           }
-          await this._refreshRepository(repository)
-          return created === true
         }
       )
     })
@@ -6608,7 +6621,8 @@ export class AppStore extends TypedBaseStore<IAppState> {
 
   private async withPushPullFetch(
     repository: Repository,
-    fn: () => Promise<void>
+    fn: () => Promise<void>,
+    background = false
   ): Promise<void> {
     if (this.isWorktreeMoving(repository)) {
       return
@@ -6617,31 +6631,45 @@ export class AppStore extends TypedBaseStore<IAppState> {
     if (this.repositoryStateCache.get(repository).isPushPullFetchInProgress) {
       return
     }
-    return this.withAssistedCommitMutationResources(repository, async () => {
-      this.assistedCommits.state.assertAvailable(repository)
-      const state = this.repositoryStateCache.get(repository)
-      // Don't allow concurrent network operations.
-      if (
-        state.isPushPullFetchInProgress ||
-        this.isWorktreeMoving(repository)
-      ) {
+    const path = await canonicalMutationPath(repository.path)
+    const key = __WIN32__ ? path.toLowerCase() : path
+    const active = this.activeCheckoutStashOrNetwork.get(key)
+    if (active !== undefined) {
+      if (background || active === 'push, pull or fetch') {
         return
       }
+      throw new Error(`A ${active} is already in progress for this repository.`)
+    }
+    this.activeCheckoutStashOrNetwork.set(key, 'push, pull or fetch')
+    try {
+      await this.withAssistedCommitMutationResources(repository, async () => {
+        this.assistedCommits.state.assertAvailable(repository)
+        const state = this.repositoryStateCache.get(repository)
+        // Don't allow concurrent network operations.
+        if (
+          state.isPushPullFetchInProgress ||
+          this.isWorktreeMoving(repository)
+        ) {
+          return
+        }
 
-      this.repositoryStateCache.update(repository, () => ({
-        isPushPullFetchInProgress: true,
-      }))
-      this.emitUpdate()
-
-      try {
-        await withRepositoryGitOperation(repository.path, 'mutation', fn)
-      } finally {
         this.repositoryStateCache.update(repository, () => ({
-          isPushPullFetchInProgress: false,
+          isPushPullFetchInProgress: true,
         }))
         this.emitUpdate()
-      }
-    })
+
+        try {
+          await withRepositoryGitOperation(repository.path, 'mutation', fn)
+        } finally {
+          this.repositoryStateCache.update(repository, () => ({
+            isPushPullFetchInProgress: false,
+          }))
+          this.emitUpdate()
+        }
+      })
+    } finally {
+      this.activeCheckoutStashOrNetwork.delete(key)
+    }
   }
 
   public async _pull(repository: Repository): Promise<void> {
@@ -6698,6 +6726,7 @@ export class AppStore extends TypedBaseStore<IAppState> {
           remote: remote.name,
         })
 
+        let refreshStarted = false
         try {
           // Let's say that a pull takes twice as long as a fetch,
           // this is of course highly inaccurate.
@@ -6785,8 +6814,15 @@ export class AppStore extends TypedBaseStore<IAppState> {
           // any new branch will immediately report as protected
           await this.refreshBranchProtectionState(repository)
 
+          refreshStarted = true
           await this._refreshRepository(repository)
         } finally {
+          if (!refreshStarted) {
+            // A failed pull can still leave a merge, rebase or local edits.
+            await this._refreshRepository(repository).catch(error =>
+              log.error('Failed refreshing repository after pull', error)
+            )
+          }
           this.updatePushPullFetchProgress(repository, null)
         }
       }
@@ -7354,7 +7390,7 @@ export class AppStore extends TypedBaseStore<IAppState> {
     fetchType: FetchType,
     remotes?: IRemote[]
   ): Promise<void> {
-    await this.withPushPullFetch(repository, async () => {
+    const perform = async () => {
       const gitStore = this.gitStoreCache.get(repository)
 
       try {
@@ -7412,7 +7448,12 @@ export class AppStore extends TypedBaseStore<IAppState> {
           }
         }
       }
-    })
+    }
+    await this.withPushPullFetch(
+      repository,
+      perform,
+      fetchType === FetchType.BackgroundTask
+    )
   }
 
   public _endWelcomeFlow(): Promise<void> {

@@ -272,6 +272,18 @@ export async function git(
     },
   }
 
+  // Manual stash names can contain arbitrary user text. Keep the actual
+  // arguments and output on GitError for local error handling, but do not
+  // include the name in persistent command and performance logs.
+  const stashMessageIndex =
+    name === 'createManualStash' ? args.indexOf('-m') : -1
+  const stashMessage =
+    stashMessageIndex === -1 ? undefined : args[stashMessageIndex + 1]
+  const logArgs =
+    stashMessage === undefined
+      ? args
+      : args.map((arg, i) => (i === stashMessageIndex + 1 ? '[redacted]' : arg))
+
   // The combined contents of stdout and stderr with some light processing
   // applied to remove redundant lines caused by Git's use of `\r` to "erase"
   // the current line while writing progress output. See createTerminalOutput.
@@ -314,7 +326,7 @@ export async function git(
   const execute = () =>
     withGitExecutionEnvironment(
       async env => {
-        const commandName = `${name}: git ${args.join(' ')}`
+        const commandName = `${name}: git ${logArgs.join(' ')}`
         const result = await GitPerf.measure(commandName, () => {
           verifyRepositoryGitSpawnFence()
           return exec(args, path, {
@@ -394,7 +406,7 @@ export async function git(
         // The caller should either handle this error, or expect that exit code.
         const errorMessage = new Array<string>()
         errorMessage.push(
-          `\`git ${args.join(
+          `\`git ${logArgs.join(
             ' '
           )}\` exited with an unexpected code: ${exitCode}.`
         )
@@ -403,7 +415,10 @@ export async function git(
 
         if (terminalOutput.length > 0) {
           // Leave even less of the combined output in the log
-          errorMessage.push(terminalOutput.slice(-1024))
+          const logOutput = stashMessage
+            ? terminalOutput.replaceAll(stashMessage, '[redacted]')
+            : terminalOutput
+          errorMessage.push(logOutput.slice(-1024))
         }
 
         if (gitError !== null) {

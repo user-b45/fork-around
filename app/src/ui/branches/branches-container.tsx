@@ -420,7 +420,10 @@ export class BranchesContainer extends React.Component<
     dispatcher.closeFoldout(FoldoutType.Branch)
 
     const timer = startTimer('checkout branch from list', repository)
-    dispatcher.checkoutBranch(repository, branch).then(() => timer.done())
+    dispatcher
+      .checkoutBranch(repository, branch)
+      .catch(error => dispatcher.postError(error))
+      .finally(timer.done)
   }
 
   private onBranchSelectionChanged = (selectedBranch: Branch | null) => {

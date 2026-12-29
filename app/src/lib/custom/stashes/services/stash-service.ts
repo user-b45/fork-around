@@ -14,6 +14,7 @@ import {
 } from '../../../../models/status'
 import { getChangedFiles } from '../../../git/log'
 import { createLogParser } from '../../../git/git-delimiter-parser'
+import { isStatusEntry, parsePorcelainStatus } from '../../../status-parser'
 
 export const DesktopStashEntryMarker = '!!GitHub_Desktop'
 
@@ -90,6 +91,7 @@ async function checkStashIndex(repository: Repository) {
     'checkStashConflicts'
   )
   if (stdout.length > 0) {
+    log.warn(`[Stash] Unmerged index entries in repository ${repository.id}`)
     throw new Error(unresolvedIndexMessage)
   }
 }
@@ -112,52 +114,77 @@ export async function createManualStash(
   }
   await checkStashIndex(repository)
   let stagedOnly = false
+  let selectedPaths = paths
   if (paths) {
-    // Git copies the entire index into a stash even with a pathspec.
+    // Use Git's current status, not the potentially stale Changes list. Do
+    // not detect renames here: we need both the deleted and added index paths.
     const { stdout } = await git(
-      ['diff', '--cached', '--no-renames', '--name-status', '-z', '--'],
+      [
+        '--no-optional-locks',
+        'status',
+        '--porcelain=2',
+        '--no-renames',
+        '--untracked-files=all',
+        '-z',
+      ],
       repository.path,
-      'checkStashIndex'
+      'checkStashSelection',
+      { encoding: 'buffer' }
     )
+    const entries = parsePorcelainStatus(stdout).filter(isStatusEntry)
     const included = new Set(paths)
-    const fields = stdout.split('\0').filter(Boolean)
-    const stagedPaths = new Set<string>()
-    let hasStagedDeletion = false
-    for (let i = 0; i < fields.length; i += 2) {
-      const [status, path] = fields.slice(i, i + 2)
-      if (!path || !included.has(path)) {
+    const eligible = new Set(
+      entries
+        .filter(entry => includeUntracked || entry.statusCode !== '??')
+        .map(entry => entry.path)
+    )
+    log.info(
+      `[Stash] Repository ${repository.id}: ${eligible.size} eligible paths, ${included.size} selected`
+    )
+    if (paths.some(path => !eligible.has(path))) {
+      log.warn('[Stash] Selection no longer matches working tree status')
+      throw new Error(
+        'The selected files changed. Refresh and select them again.'
+      )
+    }
+
+    if (included.size === eligible.size) {
+      // A pathspec for a staged deletion can fail *after* Git creates a stash.
+      // When every eligible path is selected, use Git's ordinary whole-tree
+      // operation instead, preserving the user's include-untracked preference.
+      selectedPaths = undefined
+    } else {
+      // Git copies the entire index into a stash even with a pathspec.
+      const staged = entries.filter(
+        entry => entry.statusCode[0] !== '.' && entry.statusCode !== '??'
+      )
+      if (staged.some(entry => !included.has(entry.path))) {
+        log.warn('[Stash] Selection excludes staged files')
         throw new Error(
           'Unstage unchecked files before stashing selected files. Git includes staged files in the stash.'
         )
       }
-      stagedPaths.add(path)
-      hasStagedDeletion ||= status === 'D'
-    }
 
-    // Staged deletions (including a rename's old path) no longer exist in
-    // the index, so Git rejects an explicit pathspec for them. Saving just
-    // the index is safe only when every requested path is already staged
-    // and none has additional selected working-tree or untracked changes.
-    if (hasStagedDeletion && paths.every(path => stagedPaths.has(path))) {
-      const { stdout: unstaged } = await git(
-        ['diff', '--no-renames', '--name-only', '-z', '--'],
-        repository.path,
-        'checkStashWorkingTree'
-      )
-      const { stdout: untracked } = await git(
-        ['ls-files', '--others', '--exclude-standard', '-z', '--'],
-        repository.path,
-        'checkStashUntracked'
-      )
-      stagedOnly = ![...unstaged.split('\0'), ...untracked.split('\0')].some(
-        path => included.has(path)
-      )
-    }
-
-    if (hasStagedDeletion && !stagedOnly) {
-      throw new Error(
-        'Stash fully staged renames or deletions separately from unstaged files, or stash all changes.'
-      )
+      if (staged.some(entry => entry.statusCode[0] === 'D')) {
+        // Saving just the index is safe only when every selected path is
+        // fully staged, with no additional working-tree or untracked edits.
+        stagedOnly = entries
+          .filter(entry => included.has(entry.path))
+          .every(
+            entry =>
+              entry.statusCode[0] !== '?' &&
+              entry.statusCode[0] !== '.' &&
+              entry.statusCode[1] === '.'
+          )
+        if (!stagedOnly) {
+          log.warn(
+            '[Stash] Partial selection mixes staged deletions with unstaged changes'
+          )
+          throw new Error(
+            'Stash fully staged renames or deletions separately from unstaged files, or stash all changes.'
+          )
+        }
+      }
     }
   }
   const args = ['stash', 'push']
@@ -169,16 +196,43 @@ export async function createManualStash(
   } else if (includeUntracked) {
     args.push('--include-untracked')
   }
-  if (paths && !stagedOnly) {
+  if (selectedPaths && !stagedOnly) {
     args.push('--pathspec-from-file=-', '--pathspec-file-nul')
   }
+  const scope = stagedOnly ? 'staged' : selectedPaths ? 'selected' : 'all'
+  log.info(
+    `[Stash] Repository ${
+      repository.id
+    }: saving ${scope} changes; includeUntracked=${includeUntracked}; selectedPaths=${
+      paths?.length ?? 'all'
+    }`
+  )
+  const start = performance.now()
   const result = await git(args, repository.path, 'createManualStash', {
     // A global --literal-pathspecs flag interferes with Git's internal
     // untracked-file cleanup. Keep each user-selected path literal instead.
     stdin: stagedOnly
       ? undefined
-      : paths?.map(path => `:(literal)${path}`).join('\0'),
+      : selectedPaths?.map(path => `:(literal)${path}`).join('\0'),
+  }).catch(error => {
+    // Git may create a stash before failing to clean the working tree. Never
+    // retry here or claim success; retain the original Git error and refresh.
+    log.warn(
+      `[Stash] Save failed after ${Math.round(
+        performance.now() - start
+      )}ms; exitCode=${
+        error instanceof GitError ? error.result.exitCode : 'unknown'
+      }`
+    )
+    throw error
   })
+  log.info(
+    `[Stash] Save completed in ${Math.round(
+      performance.now() - start
+    )}ms; exitCode=${result.exitCode}; noChanges=${
+      result.stdout.trim() === 'No local changes to save'
+    }; stderrPresent=${result.stderr.length > 0}`
+  )
   return result.stdout.trim() !== 'No local changes to save'
 }
 

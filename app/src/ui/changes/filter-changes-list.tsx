@@ -511,7 +511,9 @@ export class FilterChangesList extends React.Component<
   }
 
   private onStashChanges = () => {
-    this.props.dispatcher.createStashForCurrentBranch(this.props.repository)
+    this.props.dispatcher
+      .createStashForCurrentBranch(this.props.repository)
+      .catch(error => this.props.dispatcher.postError(error))
   }
 
   private onDiscardChanges = (files: ReadonlyArray<string>) => {

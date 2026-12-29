@@ -846,7 +846,9 @@ export class App extends React.Component<IAppProps, IAppState> {
     const repository = this.getRepository()
 
     if (repository !== null && repository instanceof Repository) {
-      this.props.dispatcher.createStashForCurrentBranch(repository)
+      this.props.dispatcher
+        .createStashForCurrentBranch(repository)
+        .catch(error => this.props.dispatcher.postError(error))
     }
   }
 
@@ -1030,7 +1032,9 @@ export class App extends React.Component<IAppProps, IAppState> {
     if (options && options.forceWithLease) {
       this.props.dispatcher.confirmOrForcePush(state.repository)
     } else {
-      this.props.dispatcher.push(state.repository)
+      this.props.dispatcher
+        .push(state.repository)
+        .catch(error => this.props.dispatcher.postError(error))
     }
   }
 
@@ -1040,7 +1044,9 @@ export class App extends React.Component<IAppProps, IAppState> {
       return
     }
 
-    this.props.dispatcher.pull(state.repository)
+    await this.props.dispatcher
+      .pull(state.repository)
+      .catch(error => this.props.dispatcher.postError(error))
   }
 
   private async fetch() {
@@ -1049,7 +1055,9 @@ export class App extends React.Component<IAppProps, IAppState> {
       return
     }
 
-    this.props.dispatcher.fetch(state.repository, FetchType.UserInitiatedTask)
+    await this.props.dispatcher
+      .fetch(state.repository, FetchType.UserInitiatedTask)
+      .catch(error => this.props.dispatcher.postError(error))
   }
 
   private showStashedChanges() {

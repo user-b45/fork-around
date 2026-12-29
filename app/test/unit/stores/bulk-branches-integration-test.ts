@@ -13,7 +13,12 @@ import {
 } from '../../../src/ui/repository-tabs/bulk-branches/branch-service'
 import { createAssistedCommitRunHarness } from '../../helpers/assisted-commit-run'
 import { setupEmptyRepositoryDefaultMain } from '../../helpers/repositories'
-import { makeCommit } from '../../helpers/repository-scaffolding'
+import {
+  cloneRepository,
+  makeCommit,
+} from '../../helpers/repository-scaffolding'
+import { getStatusOrThrow } from '../../helpers/status'
+import { stashPaths } from '../../../src/lib/custom/stashes'
 
 async function git(repository: Repository, args: string[]) {
   const result = await exec(args, repository.path)
@@ -506,6 +511,129 @@ it('rejects overlapping manual saves and releases the repository after failure',
   )
   assert.equal(await git(repository, ['show', 'stash@{0}:file.txt']), 'edit')
   assert.equal(await save(), false)
+})
+
+it('switches, pulls with local edits and stashes the current selection in two repositories', async t => {
+  const harness = await createAssistedCommitRunHarness(t)
+  const upstream = await setupEmptyRepositoryDefaultMain(t)
+  await makeCommit(upstream, {
+    entries: [
+      { path: 'rename.txt', contents: 'base\n' },
+      { path: 'edit.txt', contents: 'base\n' },
+    ],
+  })
+  await git(upstream, ['branch', 'qa'])
+  const repositories = await Promise.all([
+    cloneRepository(t, upstream),
+    cloneRepository(t, upstream),
+  ])
+  for (const repository of repositories) {
+    await git(repository, ['branch', '--track', 'qa', 'origin/qa'])
+  }
+  await git(upstream, ['checkout', 'qa'])
+  await makeCommit(upstream, {
+    entries: [{ path: 'incoming.txt', contents: 'from upstream\n' }],
+  })
+  for (const source of repositories) {
+    const repository = await harness.register(source)
+    await harness.dispatcher.refreshRepository(repository)
+    const { branches } = await readBranchRepository(repository)
+    const qa = branches.find(branch => branch.ref === 'refs/heads/qa')
+    assert.ok(qa)
+    await writeFile(join(repository.path, 'edit.txt'), 'local edit\n')
+    await harness.dispatcher.checkoutBranch(
+      repository,
+      qa,
+      UncommittedChangesStrategy.MoveToNewBranch
+    )
+    assert.equal(await git(repository, ['branch', '--show-current']), 'qa')
+    assert.match(await git(repository, ['status', '--porcelain']), /M edit.txt/)
+    await git(repository, ['mv', 'rename.txt', 'renamed.txt'])
+    await writeFile(join(repository.path, 'new.txt'), 'untracked\n')
+    await harness.dispatcher.pull(repository)
+    assert.match(
+      await readFile(join(repository.path, 'incoming.txt'), 'utf8'),
+      /^from upstream\r?\n$/
+    )
+    const status = await getStatusOrThrow(repository)
+    assert.equal(status.currentBranch, 'qa')
+    assert.equal(status.workingDirectory.files.length, 3)
+    assert.equal(
+      harness.stores.repositoryStateCache.get(repository).changesState
+        .workingDirectory.files.length,
+      3
+    )
+    assert(
+      await harness.dispatcher.createStashForCurrentBranch(repository, {
+        message: 'after pull',
+        includeUntracked: true,
+        paths: stashPaths(status.workingDirectory.files),
+      })
+    )
+    assert.equal(await git(repository, ['status', '--porcelain']), '')
+    assert.equal(
+      harness.stores.repositoryStateCache.get(repository).changesState
+        .workingDirectory.files.length,
+      0
+    )
+    assert.equal(
+      await git(repository, ['show', 'stash@{0}:edit.txt']),
+      'local edit'
+    )
+    assert.equal(
+      await git(repository, ['show', 'stash@{0}^3:new.txt']),
+      'untracked'
+    )
+    assert.equal(
+      await git(repository, [
+        'diff',
+        '--name-status',
+        '-M',
+        'stash@{0}^1',
+        'stash@{0}^2',
+      ]),
+      'R100\trename.txt\trenamed.txt'
+    )
+  }
+})
+
+it('prevents checkout, stash and network operations from overlapping without blocking another repository', async t => {
+  const harness = await createAssistedCommitRunHarness(t)
+  const first = await harness.register(await setupEmptyRepositoryDefaultMain(t))
+  const second = await harness.register(
+    await setupEmptyRepositoryDefaultMain(t)
+  )
+  for (const repository of [first, second]) {
+    await makeCommit(repository, {
+      entries: [{ path: 'file.txt', contents: 'base' }],
+    })
+    await writeFile(join(repository.path, 'file.txt'), 'edit')
+  }
+  await harness.appStore['withPushPullFetch'](first, async () => {
+    await assert.rejects(
+      harness.dispatcher.createStashForCurrentBranch(first),
+      /push, pull or fetch.*already in progress/
+    )
+    assert(await harness.dispatcher.createStashForCurrentBranch(second))
+  })
+  await harness.appStore['withStashOrCheckout'](first, async () => {
+    await assert.rejects(
+      harness.dispatcher.pull(first),
+      /checkout or stash.*already in progress/
+    )
+    let fetched = false
+    await harness.appStore['withPushPullFetch'](
+      first,
+      async () => {
+        fetched = true
+      },
+      true
+    )
+    assert.equal(fetched, false)
+  })
+  assert(await harness.dispatcher.createStashForCurrentBranch(first))
+  assert.equal(await git(first, ['status', '--porcelain']), '')
+  assert.equal(await git(second, ['status', '--porcelain']), '')
 })
 
 it('brings staged edits across an index conflict and retains the original stash', async t => {
